@@ -359,7 +359,8 @@ describe("itch curated model packs", () => {
       });
       expect(result.continuation).toMatchObject({ tool: "itch_list_downloads" });
     }
-||||||| parent of efe1688 (Search and acquire pinned animation donors)
+  });
+});
 
 describe("animation-library", () => {
   it("searches UAL jump donors and resolves the exact variant to its pinned file", async () => {
