@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -218,4 +218,35 @@ it("reports usage and refuses either limit before opening audio files", async ({
   const vectors = command("seed", path);
   expect(vectors.status).toBe(1);
   expect(vectors.stderr).toMatch(/10M dimensions/);
+});
+
+it("retries a transient Worker error during seeding and fails fast on a client error", async () => {
+  const { uploadAudio } = await import("../scripts/audio-library/seed.js");
+  const bytes = Buffer.from("OggS test");
+  const row = {
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    sizeBytes: bytes.length,
+  } as Parameters<typeof uploadAudio>[2];
+  const id = "0b5c1f0e-6c1e-4d63-9d2f-2b7f4f5c7a10";
+  const answers = (statuses: number[]) => {
+    const calls: number[] = [];
+    const fetcher = (async () => {
+      const status = statuses[calls.length] ?? 200;
+      calls.push(status);
+      return status === 200 ? Response.json({ id }) : new Response("no", { status });
+    }) as typeof fetch;
+    return { calls, fetcher };
+  };
+
+  const transient = answers([500, 503]);
+  await expect(uploadAudio("https://studio.example", "t", row, bytes, transient.fetcher, [0, 0, 0])).resolves.toBe(id);
+  expect(transient.calls).toEqual([500, 503, 200]);
+
+  const client = answers([400]);
+  await expect(uploadAudio("https://studio.example", "t", row, bytes, client.fetcher, [0, 0, 0])).rejects.toThrow("HTTP 400");
+  expect(client.calls).toEqual([400]);
+
+  const down = answers([500, 500, 500, 500]);
+  await expect(uploadAudio("https://studio.example", "t", row, bytes, down.fetcher, [0, 0, 0])).rejects.toThrow("HTTP 500");
+  expect(down.calls).toHaveLength(4);
 });

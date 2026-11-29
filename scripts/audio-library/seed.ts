@@ -11,6 +11,7 @@ export async function uploadAudio(
   row: ManifestRow,
   bytes: Buffer,
   fetcher = fetch,
+  retryDelaysMs: readonly number[] = [2_000, 8_000, 30_000],
 ): Promise<string> {
   const endpoint = new URL("/ops/asset-cache/audio", baseUrl);
   const local = ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname);
@@ -20,13 +21,29 @@ export async function uploadAudio(
   if (bytes.length !== row.sizeBytes || createHash("sha256").update(bytes).digest("hex") !== row.sha256) {
     throw new Error(`The local file ${row.sha256}.ogg does not match the manifest.`);
   }
-  const response = await fetcher(endpoint, {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...row, oggBase64: bytes.toString("base64") }),
-    redirect: "error",
-    signal: AbortSignal.timeout(60_000),
-  });
+  const body = JSON.stringify({ ...row, oggBase64: bytes.toString("base64") });
+  // The Worker answers transient 5xx errors under concurrent seeding. Each upload is an idempotent upsert,
+  // so a 5xx or a network failure is retried; a 4xx is the caller's error and fails at once.
+  let response: Response | undefined;
+  for (let attempt = 0; ; attempt++) {
+    let failure: string;
+    try {
+      response = await fetcher(endpoint, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (response.status < 500) break;
+      failure = `HTTP ${response.status}`;
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
+    }
+    const delay = retryDelaysMs[attempt];
+    if (delay === undefined) throw new Error(`Seed failed for ${row.sha256} (${failure}).`);
+    await new Promise((done) => setTimeout(done, delay));
+  }
   if (!response.ok) throw new Error(`Seed failed for ${row.sha256} (HTTP ${response.status}).`);
   const { id } = await response.json() as { id: unknown };
   if (typeof id !== "string" || !/^[0-9a-f-]{36}$/u.test(id)) {
