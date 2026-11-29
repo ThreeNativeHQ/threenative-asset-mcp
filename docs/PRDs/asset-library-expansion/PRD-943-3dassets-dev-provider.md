@@ -41,9 +41,9 @@ the provider CDN with the pinned SHA-256.
 ## Execution Phases
 
 #### Phase 1: Verify the provider
-**Status:** IN PROGRESS
+**Status:** COMPLETE
 **Files:** `docs/providers.md` (findings), this PRD `## Decisions`
-- [ ] API shape, licence field, AI flag and CDN terms recorded from the official docs, 20 real GLBs fetched and rendered — proof: `npx tsx scripts/curate-index.ts 3dassets --limit 20` — covers the go/no-go.
+- [x] API shape, licence field, AI flag and CDN terms recorded from the official docs, 20 real GLBs fetched and rendered — proof: `npx tsx scripts/curate-index.ts 3dassets --limit 20` — exit 0, 20 passed deterministic checks, four contact sheets visually reviewed.
 
 #### Phase 2: Curated adapter
 **Status:** NOT STARTED

@@ -105,6 +105,15 @@ for unusable models. Record visible logos or marks under `branding` and describe
 defects. Run `npx tsx scripts/curate-index.ts abo finalize` to write the approved
 index. Keep the GLBs, sheets and rejection logs out of Git.
 
+## 3DAssets.dev provider verification
+
+The [REST API](https://3dassets.dev/docs/api) exposes anonymous `GET /api/v1/assets` search,
+per-asset licences and contributor-reported `aiGenerated` flags. It recommends immutable
+`cdnUrl` downloads in code and publishes read and download rate limits. The
+[terms](https://3dassets.dev/terms) preserve historical non-CC0 licences, so each row must
+explicitly report CC0 before curation. On 2026-11-29 the unfiltered API reported 22,849
+assets; the first 100 were CC0 with boolean AI flags. Indexing and visual review are in progress.
+
 ## Other provider behavior
 
 ambientCG uses its anonymous, read-only v3 API. Its files are CC0 and its API
