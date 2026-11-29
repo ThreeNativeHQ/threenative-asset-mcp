@@ -13,7 +13,10 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
-import { join, extname } from "node:path/posix";
+// A cache directory and an install path are host paths, not Unity asset paths: `join` from posix
+// would build `C:\…/node_modules/ag-psd` on Windows.
+import { join } from "node:path";
+import { extname } from "node:path/posix";
 import { promisify } from "node:util";
 
 import sharp from "sharp";
@@ -21,6 +24,13 @@ import sharp from "sharp";
 const execFileAsync = promisify(execFile);
 
 type AgPsd = typeof import("ag-psd");
+
+export class UnityTextureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnityTextureError";
+  }
+}
 
 /** The release the Unity PSD path was proven against; a fetched copy is pinned to it. */
 const AG_PSD_VERSION = "31.0.3";
@@ -40,22 +50,44 @@ export interface IAgPsdOptions {
   /** The installed copy, a test forcing the fetch by rejecting. */
   readonly importInstalled?: () => Promise<AgPsd>;
   /** Runs `npm install`; a test replaces it to prove the command without a network. */
-  readonly runCommand?: typeof execFileAsync;
+  readonly runCommand?: (
+    file: string,
+    args: readonly string[],
+    options: { readonly shell?: boolean; readonly timeout?: number },
+  ) => Promise<unknown>;
+  /** `process.platform`; a test passes `win32` to prove npm runs through a shell there. */
+  readonly platform?: NodeJS.Platform;
 }
+
+/** One fetch per cache directory, so two PSDs importing at once run one `npm install`. */
+const fetchByCache = new Map<string, Promise<AgPsd>>();
 
 /**
  * `ag-psd`, from the tree it was installed in or else fetched once into the cache above. A missing
  * copy is not a dependency error: PSD import is rare enough that paying 5 MB for every install is
  * worse than one wait, and the error names the exact command when the fetch fails (PRD-942).
  */
-export async function loadAgPsd(options: IAgPsdOptions = {}): Promise<AgPsd> {
+export function loadAgPsd(options: IAgPsdOptions = {}): Promise<AgPsd> {
+  const prefix = options.prefix ?? psdCacheDirectory();
+  const pending = fetchByCache.get(prefix);
+  if (pending !== undefined) return pending;
+  const attempt = resolveAgPsd({ ...options, prefix });
+  fetchByCache.set(prefix, attempt);
+  // A failed fetch is not the answer: the next import tries again instead of reusing the failure.
+  void attempt.catch(() => {
+    if (fetchByCache.get(prefix) === attempt) fetchByCache.delete(prefix);
+  });
+  return attempt;
+}
+
+async function resolveAgPsd(options: IAgPsdOptions & { prefix: string }): Promise<AgPsd> {
   const importInstalled = options.importInstalled ?? (() => import("ag-psd") as Promise<AgPsd>);
   try {
     return await importInstalled();
   } catch {
     // Not installed in this tree: fetch it into the server's own cache below.
   }
-  const prefix = options.prefix ?? psdCacheDirectory();
+  const { prefix } = options;
   const installed = join(prefix, "node_modules", "ag-psd");
   const command = `npm install --no-save --prefix ${prefix} ag-psd@${AG_PSD_VERSION}`;
   if (!existsSync(installed)) {
@@ -63,7 +95,8 @@ export async function loadAgPsd(options: IAgPsdOptions = {}): Promise<AgPsd> {
       await (options.runCommand ?? execFileAsync)(
         "npm",
         ["install", "--no-save", "--prefix", prefix, `ag-psd@${AG_PSD_VERSION}`],
-        { timeout: 180_000 },
+        // Windows starts a `.cmd` shim through a shell, never directly.
+        { shell: (options.platform ?? process.platform) === "win32", timeout: 180_000 },
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
@@ -79,13 +112,6 @@ export async function loadAgPsd(options: IAgPsdOptions = {}): Promise<AgPsd> {
     throw new UnityTextureError(
       `PSD import needs ag-psd and ${installed} could not be loaded (${reason}). Run \`${command}\` once, then import the Unity project again.`,
     );
-  }
-}
-
-export class UnityTextureError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UnityTextureError";
   }
 }
 
