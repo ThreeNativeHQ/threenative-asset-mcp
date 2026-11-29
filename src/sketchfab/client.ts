@@ -223,17 +223,21 @@ export class SketchfabClient {
     if (token?.trim()) this.token = token.trim();
   }
 
-  private async request(
-    path: string,
-    authenticated = false,
-    context: MetadataContext = {},
-  ): Promise<unknown> {
-    if (authenticated && !this.token) {
+  requireToken(): void {
+    if (!this.token) {
       throw new SketchfabClientError(
         "SKETCHFAB_AUTH_REQUIRED",
         "Set SKETCHFAB_API_TOKEN to retrieve Sketchfab download URLs.",
       );
     }
+  }
+
+  private async request(
+    path: string,
+    authenticated = false,
+    context: MetadataContext = {},
+  ): Promise<unknown> {
+    if (authenticated) this.requireToken();
     return this.requests.run(path, context.signal, async (callerSignal) => {
       const signal = AbortSignal.any([callerSignal, AbortSignal.timeout(20_000)]);
       let response: Response;

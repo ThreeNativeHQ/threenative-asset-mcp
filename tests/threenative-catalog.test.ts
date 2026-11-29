@@ -126,6 +126,7 @@ describe("Studio tier, injected gateway", () => {
     expect(calls[0]?.url).toBe("https://gateway.threenative.com/api/assets/cache/search?q=fox&type=model&limit=6");
     expect(calls[0]?.headers.authorization).toBe("Bearer w1.session");
     expect(items.map((item) => item.nativeId)).toEqual([`studio-procedural-${SCULPT}`, WOLF]);
+    expect(items[0]?.license).toMatchObject({ commercialUse: "unknown", attributionRequired: "unknown" });
     expect(items[1]?.sourceUrl).toBe(`https://gateway.threenative.com/api/assets/public/${WOLF}`);
     const detail = await threenativeAdapter(client).get(`studio-procedural-${SCULPT}`, {}, signal());
     expect(detail.files[0]).toMatchObject({

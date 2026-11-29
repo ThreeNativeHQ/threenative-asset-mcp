@@ -1,6 +1,6 @@
 # PRD-931 — Every download carries its licence into the game, restricted licences need an override, free sources rank first
 
-**Status:** NOT STARTED — 2026-11-28
+**Status:** IN PROGRESS — 2026-11-28
 **Priority:** P1 — IP risk for users who sell their games, and credit burn on paid producers
 **Complexity:** 5 (MEDIUM) — one licence enum, every write path, the search ranking, the retarget donor
 **Owner:** João
@@ -49,8 +49,8 @@ Scan results (2026-11-28, read-only, paths relative to this repo):
 - [ ] The licence enum gains `cc-by-nc`, `cc-by-nd`, `editorial`, `proprietary` and `ai-generated`. Every write
       path refuses NC, ND and editorial with `ASSET_LICENSE_RESTRICTED` unless `allowNonCommercial: true`. Red
       test first: a Sketchfab CC-BY-NC download succeeds today. proof: `pnpm test -- tests/license-gates.test.ts`
-- [ ] A Studio row with no licence reads `commercialUse: "unknown"`, `attribution: "unknown"`. proof:
-      `pnpm test -- tests/threenative-catalog.test.ts`
+- [x] A Studio row with no licence reads `commercialUse: "unknown"`, `attribution: "unknown"`. proof:
+      `pnpm exec vitest run tests/threenative-catalog.test.ts` (8 passed in the related 16-test run).
 
 #### Phase 2: The licence travels into the game
 **Status:** NOT STARTED

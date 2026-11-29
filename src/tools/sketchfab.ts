@@ -1,3 +1,4 @@
+import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
 import { z } from "zod";
 
 import {
@@ -59,7 +60,7 @@ function modelOutput(model: SketchfabModel) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof SketchfabClientError
+    error instanceof SketchfabClientError || error instanceof AssetLicenseError
       ? {
           code: error.code,
           message: error.message,
@@ -191,6 +192,7 @@ const DownloadSchema = z.object({
   sizeBytes: z.number().int().nonnegative().optional(),
 });
 export const SketchfabGetDownloadsInputSchema = z.object({
+  allowNonCommercial: z.boolean().optional(),
   modelId: z.string().trim().regex(/^[0-9a-f]{32}$/i),
 });
 export const SketchfabGetDownloadsOutputSchema = z.object({
@@ -206,6 +208,9 @@ export function createSketchfabGetDownloadsHandler(client: SketchfabClient) {
   return async (raw: z.input<typeof SketchfabGetDownloadsInputSchema>) => {
     try {
       const input = SketchfabGetDownloadsInputSchema.parse(raw);
+      client.requireToken();
+      const model = await client.getModel(input.modelId);
+      checkLicense(identifyLicense(model.license?.slug, model.license?.label, model.license?.url), input.allowNonCommercial);
       return success(
         SketchfabGetDownloadsOutputSchema.parse({
           downloads: await client.getDownloads(input.modelId),
