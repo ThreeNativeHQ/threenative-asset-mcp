@@ -182,6 +182,10 @@ export function createAudioSearchHandler(
           }).then((found) => found.items, () => []))
             .map((item) => threenativeAudio(threenative, item))
             .filter((item) => input.kind === "all" || item.kind === input.kind)
+            .filter(({ category: categories, durationSeconds }) =>
+              (category === undefined || categories?.some((value) => value.toLowerCase() === category.toLowerCase())) &&
+              (minDurationSeconds === undefined || (durationSeconds !== undefined && durationSeconds >= minDurationSeconds)) &&
+              (maxDurationSeconds === undefined || (durationSeconds !== undefined && durationSeconds <= maxDurationSeconds)))
         : [];
       // Other catalogs have no duration or category data.
       const items = filtered ? own : [
