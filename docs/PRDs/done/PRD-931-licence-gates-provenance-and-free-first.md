@@ -1,6 +1,6 @@
 # PRD-931 — Every download carries its licence into the game, restricted licences need an override, free sources rank first
 
-**Status:** IN PROGRESS — 2026-11-28
+**Status:** IMPLEMENTED — 2026-11-28
 **Priority:** P1 — IP risk for users who sell their games, and credit burn on paid producers
 **Complexity:** 5 (MEDIUM) — one licence enum, every write path, the search ranking, the retarget donor
 **Owner:** João
@@ -42,37 +42,36 @@ Scan results (2026-11-28, read-only, paths relative to this repo):
 ## Execution Phases
 
 #### Phase 1: Licence gates on every write path
-**Status:** NOT STARTED
+**Status:** VERIFIED
 **Files:** `src/tools/source-directory.ts`, `src/discovery/types.ts`, `src/discovery/acquisition.ts`,
 `src/tools/download-free-asset.ts`, `src/tools/direct-download.ts`, `src/tools/sketchfab.ts`,
 `src/unreal/import-unreal.ts`, `src/unity/import-unity.ts`, `src/threenative/adapter.ts`.
-- [ ] The licence enum gains `cc-by-nc`, `cc-by-nd`, `editorial`, `proprietary` and `ai-generated`. Every write
+- [x] The licence enum gains `cc-by-nc`, `cc-by-nd`, `editorial`, `proprietary` and `ai-generated`. Every write
       path refuses NC, ND and editorial with `ASSET_LICENSE_RESTRICTED` unless `allowNonCommercial: true`. Red
-      test first: a Sketchfab CC-BY-NC download succeeds today. proof: `pnpm test -- tests/license-gates.test.ts`
+      test first: a Sketchfab CC-BY-NC download succeeds today. proof: `pnpm test tests/license-gates.test.ts` (9 tests passed in the 322-test run).
 - [x] A Studio row with no licence reads `commercialUse: "unknown"`, `attribution: "unknown"`. proof:
       `pnpm exec vitest run tests/threenative-catalog.test.ts` (8 passed in the related 16-test run).
 
 #### Phase 2: The licence travels into the game
-**Status:** NOT STARTED
+**Status:** VERIFIED
 **Files:** `src/discovery/acquisition.ts`, `src/tools/direct-download.ts`, `src/tools/sketchfab.ts`,
 `src/studio-profile.ts`.
-- [ ] Every write path puts `<file>.license.json` (licence, author, attribution text, source URL, origin,
+- [x] Every write path puts `<file>.license.json` (licence, author, attribution text, source URL, origin,
       override flag) next to the output in the game and adds one line to the game's `CREDITS.md`. proof:
-      `pnpm test -- tests/provenance-sidecar.test.ts`
-- [ ] The Studio profile keeps licence, attribution and source URL, and keeps the "SPENDS" prefix inside the
-      160-character cut. proof: `pnpm test -- tests/threenative-studio-formats.test.ts`
+      `pnpm test tests/provenance-sidecar.test.ts` (2 tests passed in the 322-test run).
+- [x] The Studio profile keeps licence, attribution and source URL, and keeps the "SPENDS" prefix inside the
+      160-character cut. proof: `pnpm test tests/threenative-studio-formats.test.ts` (5 tests passed in the 322-test run).
 
 #### Phase 3: Free first, and the user's own clips
-**Status:** NOT STARTED
+**Status:** VERIFIED
 **Files:** `src/server.ts`, `src/discovery/federation.ts`, `src/tools/source-directory.ts`, `README.md`,
 `src/tools/rig.ts`, `src/rig/`.
-- [ ] Server `instructions` state the order: the game's own files, free CC0 catalogs, the ThreeNative cache,
+- [x] Server `instructions` state the order: the game's own files, free CC0 catalogs, the ThreeNative cache,
       a sculpt or procedural bake, then a paid producer. Each source carries `cost: "free" | "credits"`. The
       ranking puts CC0 and free first. `README.md:167` names every paid tool. proof:
-      `pnpm test -- tests/search-assets.integration.test.ts` (a CC0 hit outranks an equal NC hit)
-- [ ] `asset_retarget_animations` accepts a local GLB clip as the donor (a Mixamo FBX converted to GLB, with
-      the `mixamorig:` bone map). proof: `pnpm test -- tests/retarget-user-donor.test.ts` plus a preview GIF in
-      `~/Downloads/prd-931/`
+      `pnpm test tests/search-assets.integration.test.ts` (11 tests passed in the 322-test run, including the CC0 comparison and MCP initialize instructions).
+- [x] `asset_retarget_animations` accepts a local GLB clip as the donor (a Mixamo FBX converted to GLB, with
+      the `mixamorig:` bone map). proof: `pnpm test tests/retarget-user-donor.test.ts` (passed in the 322-test run). Rendered and visually checked `~/Downloads/prd-931/mixamo-style-user-donor.gif` (512 × 256, 12 frames).
 
 ## Blocked on
 
