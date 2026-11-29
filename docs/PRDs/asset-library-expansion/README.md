@@ -35,7 +35,7 @@ direct third-party fetch before R2, and every licence must allow commercial use.
 | KayKit Character Animations 1.1 | **PRD-940** | CC0, directional clips (strafe, backwards) that UAL lacks. Provenance already recorded in the engine. |
 | Engine-bundled mannequins | **PRD-941** (engine) | 6 MB of GLBs in every `create-threenative` install. Move to the pinned release pattern. |
 | Amazon Berkeley Objects | **PRD-942** | CC BY 4.0, realistic interiors (a real gap), GLBs on Amazon's public S3 (direct, $0 to us). Needs the curation gate. |
-| 3DAssets.dev | **PRD-943** | CC0-only uploads, free API, about 1,000 GLBs. API and AI-flag details unverified; Phase 1 checks them. |
+| 3DAssets.dev | Skip (2026-11-29) | The API lists 22,849 GLBs, not about 1,000, and every one has `aiGenerated: true`. Sampled contact sheets are primitive box assemblies below the 4-star bar. PRD-943 removed; closed PR #102 holds the probe. |
 | More KayKit / Quaternius packs | **PRD-944** | CC0, 5-star, itch no-account download already works. Catalog entries only. |
 | Unity Labs VFX flipbooks | **PRD-945** (P3) | CC0, high quality. Download page liveness unverified; EXR/TGA needs conversion. |
 | Google Scanned Objects (CodePawl) | Defer | CC BY 4.0, but branding and baked lighting. Add to the PRD-942 gate later if ABO proves the gate. |
@@ -54,9 +54,8 @@ direct third-party fetch before R2, and every licence must allow commercial use.
 
 | PRD | Repo | Priority | Depends on |
 |---|---|---|---|
-| [PRD-940](PRD-940-animation-clips-searchable-and-kaykit-library.md) | asset MCP | P1 | None |
-| PRD-941 (`threenative-engine/docs/PRDs/PRD-941-scaffold-mannequins-download-pinned.md`) | engine | P2 | None |
-| [PRD-942](PRD-942-curation-gate-and-amazon-berkeley-objects.md) | asset MCP | P2 | None |
-| [PRD-943](PRD-943-3dassets-dev-provider.md) | asset MCP | P2 | PRD-942 |
-| [PRD-944](PRD-944-more-curated-cc0-model-packs.md) | asset MCP | P2 | None |
-| [PRD-945](PRD-945-unity-labs-vfx-flipbooks.md) | asset MCP | P3 | None |
+| [PRD-940](../done/PRD-940-animation-clips-searchable-and-kaykit-library.md) | asset MCP | P1 | None |
+| PRD-941 (`threenative-engine/docs/PRDs/done/PRD-941-scaffold-mannequins-download-pinned.md`) | engine | P2 | None |
+| [PRD-942](../done/PRD-942-curation-gate-and-amazon-berkeley-objects.md) | asset MCP | P2 | None |
+| [PRD-944](../done/asset-library-expansion/PRD-944-more-curated-cc0-model-packs.md) | asset MCP | P2 | None |
+| [PRD-945](../done/PRD-945-unity-labs-vfx-flipbooks.md) | asset MCP | P3 | None |
