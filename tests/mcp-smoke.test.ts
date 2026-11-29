@@ -964,7 +964,7 @@ describe("built stdio package", () => {
   );
 });
 
-describe("packed ABO discovery and acquisition", () => {
+describe("abo provider in the packed MCP", () => {
   it("finds an approved office chair and writes its CC BY 4.0 sidecar", async () => {
     const packed = await installPackedPackage();
     const downloadDir = await mkdtemp(join(tmpdir(), "abo-smoke-"));
