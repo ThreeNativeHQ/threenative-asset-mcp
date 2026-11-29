@@ -30,16 +30,24 @@ const calls: { url: string; headers: Record<string, string> }[] = [];
 const headersOf = (init?: RequestInit): Record<string, string> =>
   Object.fromEntries(new Headers(init?.headers) as unknown as Iterable<[string, string]>);
 
-function fakeFetch(routes: Record<string, () => Response>): typeof fetch {
+function fakeFetch(routes: Record<string, (url: URL) => Response>): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     calls.push({ url: url.toString(), headers: headersOf(init) });
     const route = routes[url.pathname];
-    return route ? route() : new Response("not found", { status: 404 });
+    return route ? route(url) : new Response("not found", { status: 404 });
   }) as typeof fetch;
 }
 const catalogRoute = () =>
   Response.json(CATALOG, { headers: { etag: '"v1"' } });
+/** The Worker's answer to a search without a token (PRD-137): the public seeds of the asked type, scoped `public`. */
+const publicSearch = (url: URL) =>
+  Response.json({
+    items: CATALOG.items
+      .filter((item) => item.type === url.searchParams.get("type"))
+      .map(({ slug: _slug, byteSize: _bytes, ...item }) => ({ ...item, provider: "threenative" })),
+    scope: "public",
+  });
 
 afterEach(() => {
   calls.length = 0;
@@ -47,12 +55,14 @@ afterEach(() => {
 });
 
 describe("public tier, zero configuration", () => {
-  it("ranks the cached public catalog locally and offers a direct GLB", async () => {
+  it("asks the Worker without a token, says why shared assets are missing, and offers a direct GLB", async () => {
     const client = new ThreeNativeCatalogClient({
       env: {},
-      fetch: fakeFetch({ "/api/assets/public/catalog.json": catalogRoute }),
+      fetch: fakeFetch({ "/api/assets/cache/search": publicSearch, "/api/assets/public/catalog.json": catalogRoute }),
     });
-    const { items } = await threenativeAdapter(client).search("grey wolf", ["3d-model"], 5, signal());
+    const { items, notice } = await threenativeAdapter(client).search("grey wolf", ["3d-model"], 5, signal());
+    expect(calls[0]?.url).toBe("https://gateway.threenative.com/api/assets/cache/search?q=grey+wolf&type=model&limit=6");
+    expect(notice).toMatch(/^Shared assets unavailable: no Studio session token/u);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       assetId: `threenative:${WOLF}`,
@@ -64,8 +74,6 @@ describe("public tier, zero configuration", () => {
       thumbnailUrl: `https://gateway.threenative.com/api/assets/public/${WOLF}/preview`,
     });
     expect(calls[0]?.headers.authorization).toBeUndefined();
-    await threenativeAdapter(client).search("wolf", ["3d-model"], 5, signal());
-    expect(calls).toHaveLength(1);
     const detail = await threenativeAdapter(client).get(WOLF, {}, signal());
     expect(detail.files).toEqual([
       { id: "main", path: "wolf.glb", url: `https://gateway.threenative.com/api/assets/public/${WOLF}`, role: "main-model" },
@@ -80,16 +88,16 @@ describe("public tier, zero configuration", () => {
       fetch: fakeFetch({ "/api/assets/public/catalog.json": () => answer() }),
       now: () => now,
     });
-    await client.search("wolf", "model", 5, signal());
+    await client.publicItem(WOLF, signal());
     now = 11 * 60_000;
     answer = () => new Response(null, { status: 304 });
-    expect(await client.search("wolf", "model", 5, signal())).toHaveLength(1);
+    expect(await client.publicItem(WOLF, signal())).toMatchObject({ id: WOLF });
     expect(calls[1]?.headers["if-none-match"]).toBe('"v1"');
     now = 22 * 60_000;
     answer = () => new Response("slow down", { status: 429, headers: { "retry-after": "120" } });
-    expect(await client.search("wolf", "model", 5, signal())).toHaveLength(1);
+    expect(await client.publicItem(WOLF, signal())).toMatchObject({ id: WOLF });
     now += 60_000;
-    await client.search("wolf", "model", 5, signal());
+    await client.publicItem(WOLF, signal());
     expect(calls).toHaveLength(3);
   });
 
@@ -113,7 +121,8 @@ describe("Studio tier, injected gateway", () => {
       env: STUDIO_ENV,
       fetch: fakeFetch({ "/api/assets/cache/search": studioSearch }),
     });
-    const { items } = await threenativeAdapter(client).search("fox", ["3d-model"], 5, signal());
+    const { items, notice } = await threenativeAdapter(client).search("fox", ["3d-model"], 5, signal());
+    expect(notice).toBeUndefined();
     expect(calls[0]?.url).toBe("https://gateway.threenative.com/api/assets/cache/search?q=fox&type=model&limit=6");
     expect(calls[0]?.headers.authorization).toBe("Bearer w1.session");
     expect(items.map((item) => item.nativeId)).toEqual([`studio-procedural-${SCULPT}`, WOLF]);
@@ -126,15 +135,21 @@ describe("Studio tier, injected gateway", () => {
     });
   });
 
-  it("falls back to the public catalog when the Studio cache refuses", async () => {
+  it("has no second ranker: a refusal throws, and a trial's public scope names the reason", async () => {
+    let answer = (_url: URL) => Response.json({ error: "TN_MODEL_UNAUTHORIZED" }, { status: 401 });
     const client = new ThreeNativeCatalogClient({
       env: STUDIO_ENV,
-      fetch: fakeFetch({
-        "/api/assets/cache/search": () => Response.json({ error: "TN_TRIAL" }, { status: 402 }),
-        "/api/assets/public/catalog.json": catalogRoute,
-      }),
+      fetch: fakeFetch({ "/api/assets/cache/search": (url) => answer(url), "/api/assets/public/catalog.json": catalogRoute }),
     });
-    expect((await client.search("wolf", "model", 5, signal())).map((item) => item.id)).toEqual([WOLF]);
+    await expect(client.search("wolf", "model", 5, signal())).rejects.toThrow(/answered 401/u);
+    answer = () => new Response("slow down", { status: 429, headers: { "retry-after": "60" } });
+    await expect(client.search("wolf", "model", 5, signal())).rejects.toMatchObject({ code: "THREENATIVE_RATE_LIMITED", retryAfter: "60" });
+    calls.splice(1);
+    expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/api/assets/cache/search"]);
+    answer = publicSearch;
+    const found = await client.search("wolf", "model", 5, signal());
+    expect(calls[1]?.headers.authorization).toBe("Bearer w1.session");
+    expect(found.notice).toMatch(/^Shared assets unavailable: this account has no asset-cache plan/u);
   });
 
   it("downloads with the token only from the gateway's cache route", async () => {
@@ -169,6 +184,7 @@ describe("audio and the existing providers", () => {
       const threenative = new ThreeNativeCatalogClient({
         env: {},
         fetch: fakeFetch({
+          "/api/assets/cache/search": publicSearch,
           "/api/assets/public/catalog.json": catalogRoute,
           [`/api/assets/public/${HOWL}`]: () => new Response(new Uint8Array([0x52, 0x49, 0x46, 0x46])),
         }),

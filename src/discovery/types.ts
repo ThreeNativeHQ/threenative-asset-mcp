@@ -82,6 +82,8 @@ export interface AssetAdapter {
   ): Promise<{
     items: Asset[];
     truncated: boolean;
+    /** Replaces the report's reason when the page is narrower than asked (PRD-137). */
+    notice?: string;
     closeItems?: AssetCloseMatch[];
     continuation?: { tool: string; arguments: Record<string, unknown> };
   }>;

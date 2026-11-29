@@ -157,7 +157,7 @@ export function createAudioSearchHandler(
         ["all", "threenative"].includes(input.source) &&
         ["all", "sfx"].includes(input.kind);
       const own = wantsOwn
-        ? (await threenative.search(input.query ?? "", "audio", 8, AbortSignal.timeout(10_000)).catch(() => [])).map(
+        ? (await threenative.search(input.query ?? "", "audio", 8, AbortSignal.timeout(10_000)).then((found) => found.items, () => [])).map(
             (item) => threenativeAudio(threenative, item),
           )
         : [];

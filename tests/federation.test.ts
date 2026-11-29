@@ -143,6 +143,21 @@ describe("bounded asset federation", () => {
     expect(await readdir(f.root)).toEqual([]);
   });
 
+  it("carries a provider's narrow-scope notice into its report (PRD-137)", async () => {
+    const a = adapter();
+    a.search = async () => ({
+      items: [asset()],
+      truncated: false,
+      notice: "Shared assets unavailable: no Studio session token (GATEWAY_TOKEN).",
+    });
+    const b = adapter("ambientcg");
+    b.search = async () => ({ items: [asset("ambientcg")], truncated: false });
+    const f = await fixture([a, b]);
+    const { providers } = await f.federation.search({ query: "chair", providers: ["polyhaven", "ambientcg"] });
+    expect(providers.find((item) => item.provider === "polyhaven")?.reason).toMatch(/^Shared assets unavailable: /u);
+    expect(providers.find((item) => item.provider === "ambientcg")?.reason).toMatch(/^Bounded provider page/u);
+  });
+
   it("fails closed on unknown free/license and excludes authenticated-only acquisition", async () => {
     const a = adapter();
     a.search = async () => ({

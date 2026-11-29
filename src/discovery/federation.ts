@@ -290,7 +290,7 @@ export class AssetFederation {
           reports.push({
             ...base,
             status: "ok",
-            reason: "Bounded provider page; provider-local order retained.",
+            reason: result.notice ?? "Bounded provider page; provider-local order retained.",
             truncated: result.truncated,
             ...(result.continuation ? { continuation: result.continuation } : {}),
           });

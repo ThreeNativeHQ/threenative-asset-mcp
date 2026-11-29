@@ -102,10 +102,11 @@ export function threenativeAdapter(client = new ThreeNativeCatalogClient()): Ass
     id: "threenative",
     async search(query, types, limit, signal) {
       if (!types.includes("3d-model")) return { items: [], truncated: false };
-      const items = await client.search(query, "model", limit + 1, signal);
+      const { items, notice } = await client.search(query, "model", limit + 1, signal);
       return {
         items: items.slice(0, limit).map((item, rank) => assetOf(client, item, rank)),
         truncated: items.length > limit,
+        ...(notice === undefined ? {} : { notice }),
       };
     },
     async get(nativeId, _selection, signal): Promise<AssetDetail> {
