@@ -92,8 +92,14 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   tests/audio-library-ingest.test.ts` (fixtures: a CC BY clip, a silent clip, a clipped clip, a duplicate
   re-encode, a transcode forced to 32 kbps) — Evidence: 2 tests passed in the ingest suite. The test went red before the gates existed. It also checks DC offset and rejects a playlist named as WAV before decode.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
-  audio packs, every row with source URL, author, licence and duration. — proof: `npx tsx
-  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: `ingest.ts --packs` and `report.ts` measured 26 Kenney clips and 8 Tallbeard 2024 Q2 loops. The 34 accepted files total 6,416,298 bytes. The first verified FSD50K development volume contains 2,605 complete CC0 WAV entries. A laptop probe ran the same ingest gates on two disjoint ranges of that volume. It accepted 1,480 files (115,943,647 bytes) and refused 1,125. Of those refusals, 767 started with headroom failures, 342 with spectrum drift, 14 with DC offset, and two with silence. The full laptop run is in progress.
+  audio packs, every row with source URL, author, licence and duration. — proof: the laptop ran
+  `npx tsx scripts/audio-library/ingest.ts --all` and `npx tsx scripts/audio-library/report.ts`. Both exited 0.
+  The ingest checked 51,264 inputs. It accepted 11,263 FSD50K clips, 26 Kenney clips and 8 Tallbeard 2024 Q2
+  loops. All 11,297 files total 951,364,604 bytes and 4,338,048 stored vector dimensions. The report projects
+  $0 in monthly storage cost. An independent manifest check verified the required metadata, unique PCM hashes,
+  and each object's byte length and SHA-256. The FSD50K count fell 7,737 short of the target. FSD50K refusals
+  included 31,324 non-CC0 clips and 8,610 CC0 clips. The first failing check on those CC0 clips was headroom
+  (6,051), spectrum drift (2,409), DC offset (138), silence (8), or duplicate PCM (4).
 - [x] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
   by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
   `pnpm test:cf hosting/cloudflare/test/asset-cache` — Evidence: 62 tests passed across seven Miniflare suites. The audio spec seeded three rows and checked FTS, filters, the hash-based R2 path, immutable playback, and takedown. The spec went red before the seed route existed.
@@ -112,14 +118,11 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 
 ## Blocked on
 
-- AC-2 needs an owner decision on the minimum clip count. The official metadata has 19,873 CC0 candidates.
-  The verified first volume alone disqualifies 1,125, leaving a maximum of 18,748 before the rest of the
-  corpus is checked. Confirm whether to accept the measured FSD50K subset with the current gates.
-
-- Production upload of about 20,000 objects to R2 and D1, and the Worker deploy — unblocked by João's explicit
-  go-ahead after AC-1 to AC-4 pass locally.
-- The Vectorize index and Workers AI binding on the production account — unblocked by João confirming the plan
-  covers them (one 384-d vector per row is about 7.7M stored dimensions).
+- AC-2 needs an owner decision on the minimum clip count. Confirm whether to accept the measured 11,263
+  FSD50K clips with the current licence, quality and codec gates.
+- Production upload to R2 and D1 and the Worker deploy require João's explicit go-ahead after AC-2 is resolved.
+- The production Vectorize index and Workers AI binding require João's approval. The measured manifest would
+  use 4,338,048 stored vector dimensions.
 
 ## Integration Ledger
 
@@ -144,15 +147,15 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 ## Execution Phases
 
 #### Phase 1: Ingest builds a clean CC0 manifest locally
-**Status:** IN PROGRESS. The local gates pass. The full laptop ingest is running.
+**Status:** The full laptop run finished. The AC-2 minimum count needs an owner decision.
 **Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
 `tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
 **Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence
 words. Read archives in their own empty directory (untrusted data). Write atomically; a re-run skips known hashes.
 - [x] Licence, quality and cost gates refuse the bad fixtures and pass a good one. — proof:
-  `npm run typecheck` and `npx vitest run tests/audio-library-ingest.test.ts tests/audio-inspection.test.ts` passed. 33 tests passed across both suites. Covers AC-1 and AC-7.
-- [ ] Full run on the laptop meets the AC-2 counts, and report shows total size. — proof: `ingest.ts --all` +
-  `report.ts` — covers AC-2.
+  `npm run typecheck` and `npx vitest run tests/audio-library-ingest.test.ts tests/audio-inspection.test.ts` passed. 34 tests passed across both suites. Covers AC-1 and AC-7.
+- [ ] The full run meets the AC-2 minimum count. The laptop report verified 951,364,604 bytes and
+  11,263 FSD50K clips. See AC-2 for the required decision.
 
 #### Phase 2: The Worker stores and searches library rows (live-studio)
 **Status:** DONE locally. [Studio draft PR #358](https://github.com/ThreeNativeHQ/threenative-studio/pull/358).
