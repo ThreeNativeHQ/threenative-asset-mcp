@@ -1,7 +1,7 @@
 # PRD-933 — Agents find and import 20,000 self-hosted CC0 sounds through the tools they already use
 
 **Status:** IN PROGRESS
-**Priority:** P2 — planned feature: no AC is met yet, and nothing in release or runtime depends on it.
+**Priority:** P2. Production work is blocked on the owner gate below.
 **Complexity:** 8 (HIGH) — ingest module, Studio Worker schema and search, MCP tools; crosses the asset-mcp and
 live-studio release boundaries; writes production R2 and D1.
 **Owner:** João
@@ -87,10 +87,10 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 
 ## Acceptance Criteria
 
-- [ ] AC-1 [local]: Ingest refuses every non-CC0 input, every inspector defect and every transcode whose spectrum
+- [x] AC-1 [local]: Ingest refuses every non-CC0 input, every inspector defect and every transcode whose spectrum
   bands drift more than 1.5 dB, and names the reason per file. — proof: `npx vitest run
   tests/audio-library-ingest.test.ts` (fixtures: a CC BY clip, a silent clip, a clipped clip, a duplicate
-  re-encode, a transcode forced to 32 kbps) — Evidence: pending.
+  re-encode, a transcode forced to 32 kbps) — Evidence: 2 tests passed in the ingest suite. The test went red before the gates existed. It also checks DC offset and rejects a playlist named as WAV before decode.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
   audio packs, every row with source URL, author, licence and duration. — proof: `npx tsx
   scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: pending.
@@ -106,9 +106,9 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 - [ ] AC-6 [local]: The downloaded file decodes in Chromium (`decodeAudioData`) and in the native runtime, and a
   declared loop plays 3 wraps with no seam above the inspector's loop threshold on both. — proof:
   `npx vitest run tests/audio-library-playback.test.ts` (Playwright Chromium + engine native smoke) — Evidence: pending.
-- [ ] AC-7 [local]: The report prints total R2 bytes, stored vector dimensions and projected monthly cost, and the
+- [x] AC-7 [local]: The report prints total R2 bytes, stored vector dimensions and projected monthly cost, and the
   seed command refuses a manifest over 10 GB or 10M dimensions. — proof: `npx vitest run
-  tests/audio-library-ingest.test.ts` (an oversized synthetic manifest) — Evidence: pending.
+  tests/audio-library-ingest.test.ts` — Evidence: the CLI reports usage and exits 1 for each oversized manifest. The test went red before the report and guard existed.
 
 ## Blocked on
 
@@ -140,13 +140,13 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 ## Execution Phases
 
 #### Phase 1: Ingest builds a clean CC0 manifest locally
-**Status:** NOT STARTED
+**Status:** IN PROGRESS. The local gates pass. The full laptop ingest is running.
 **Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
 `tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
 **Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence
 words. Read archives in their own empty directory (untrusted data). Write atomically; a re-run skips known hashes.
-- [ ] Licence, quality and cost gates refuse the bad fixtures and pass a good one. — proof:
-  `npx vitest run tests/audio-library-ingest.test.ts` — covers AC-1, AC-7.
+- [x] Licence, quality and cost gates refuse the bad fixtures and pass a good one. — proof:
+  `npm run typecheck` and `npx vitest run tests/audio-library-ingest.test.ts tests/audio-inspection.test.ts` passed. 33 tests passed across both suites. Covers AC-1 and AC-7.
 - [ ] Full run on the laptop meets the AC-2 counts, and report shows total size. — proof: `ingest.ts --all` +
   `report.ts` — covers AC-2.
 

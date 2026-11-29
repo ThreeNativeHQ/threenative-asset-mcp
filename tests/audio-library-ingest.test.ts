@@ -1,0 +1,96 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, it } from "vitest";
+
+import { describeWithTools } from "./helpers/require-tool.js";
+
+const metadata = {
+  source: "fsd50k",
+  category: ["Wind"],
+  title: "Wind",
+  description: "",
+  tags: ["wind"],
+  loop: false,
+  sourceUrl: "https://freesound.org/s/123/",
+  author: "Fixture author",
+  license: "https://creativecommons.org/publicdomain/zero/1.0/",
+  attribution: "FSD50K (CC BY 4.0)",
+};
+
+function command(script: string, ...args: string[]) {
+  return spawnSync(process.execPath, ["--import", "tsx", `scripts/audio-library/${script}.ts`, ...args], {
+    encoding: "utf8",
+  });
+}
+
+describeWithTools(["ffmpeg"], "audio library ingest", () => {
+  it("keeps clean CC0 audio and logs each refusal", async ({ onTestFinished }) => {
+    const { ingestAudio } = await import("../scripts/audio-library/ingest.js");
+    const root = await mkdtemp(join(tmpdir(), "audio-library-ingest-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const make = (name: string, input: string, extra: string[] = []) =>
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", input, ...extra, join(root, name)]);
+    const noise = "anoisesrc=color=white:amplitude=0.3:duration=2:seed=42:sample_rate=44100";
+    make("clean.wav", noise, ["-c:a", "pcm_s16le"]);
+    make("same.flac", noise, ["-sample_fmt", "s16"]);
+    make("lossy.wav", noise.replace("seed=42", "seed=17"), ["-c:a", "pcm_s16le"]);
+    make("silent.wav", "anullsrc=r=44100:cl=mono", ["-t", "0.5"]);
+    make("clipped.wav", "aevalsrc=2*sin(2*PI*440*t):s=44100:d=0.5");
+    make("dc.wav", "aevalsrc=0.1+0.2*sin(2*PI*440*t):s=44100:d=0.5");
+    await writeFile(join(root, "playlist.wav"), "ffconcat version 1.0\nfile /dev/zero\n");
+    const clips = ["playlist.wav", "credited.wav", "silent.wav", "clipped.wav", "dc.wav", "clean.wav", "same.flac"].map(
+      (file) => ({
+        ...metadata, file,
+        license: file === "credited.wav" ? "https://creativecommons.org/licenses/by/4.0/" : metadata.license,
+        read: () => readFile(join(root, file)),
+      }),
+    );
+    const output = join(root, "output");
+    const result = await ingestAudio(output, clips);
+    expect(result.accepted).toHaveLength(1);
+    expect(result.accepted[0]).toMatchObject({ author: metadata.author, license: "cc0", channels: 1, sampleRate: 44100 });
+    expect(result.rejected).toMatchObject([
+      { file: "playlist.wav", reason: expect.stringMatching(/file signature/) },
+      { file: "credited.wav", reason: expect.stringMatching(/cc-by/) },
+      { file: "silent.wav", reason: expect.stringMatching(/silence/) },
+      { file: "clipped.wav", reason: expect.stringMatching(/headroom/) },
+      { file: "dc.wav", reason: expect.stringMatching(/dc/) },
+      { file: "same.flac", reason: expect.stringMatching(/duplicate PCM/i) },
+    ]);
+    expect((await ingestAudio(output, clips)).accepted).toEqual(result.accepted);
+    const lossy = await ingestAudio(join(root, "lossy"), [{
+      ...metadata, file: "lossy.wav", read: () => readFile(join(root, "lossy.wav")),
+    }], { vorbisArgs: ["-b:a", "32k"] });
+    expect(lossy.accepted).toHaveLength(0);
+    expect(lossy.rejected).toMatchObject([{ file: "lossy.wav", reason: expect.stringMatching(/spectrum .* dB/) }]);
+  });
+});
+
+it("reports usage and refuses either limit before opening audio files", async ({ onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), "audio-library-report-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "manifest.jsonl");
+  const row = {
+    ...metadata, license: "cc0", sha256: "a".repeat(64), pcmSha256: "b".repeat(64),
+    sampleRate: 44100, channels: 1, durationSeconds: 1, sizeBytes: 10_000_000_001,
+  };
+  await writeFile(path, JSON.stringify(row) + "\n");
+  const report = command("report", path);
+  expect(report.status, report.stderr).toBe(0);
+  expect(JSON.parse(report.stdout)).toMatchObject({
+    r2Bytes: 10_000_000_001, vectorDimensions: 384, projectedMonthlyUsd: expect.any(Number),
+    acceptedBySource: { fsd50k: 1 },
+  });
+  const bytes = command("seed", path);
+  expect(bytes.status).toBe(1);
+  expect(bytes.stderr).toMatch(/10 GB/);
+  await writeFile(path, Array.from({ length: 26_042 }, (_, i) => JSON.stringify({
+    ...row, sha256: i.toString(16).padStart(64, "0"), sizeBytes: 1,
+  })).join("\n"));
+  const vectors = command("seed", path);
+  expect(vectors.status).toBe(1);
+  expect(vectors.stderr).toMatch(/10M dimensions/);
+});

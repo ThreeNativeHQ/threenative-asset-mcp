@@ -37,3 +37,11 @@ were kept close to upstream still read like upstream code.
 Everything else in this package comes from npm under each dependency's own license (`three`,
 `three-mesh-bvh`, `playwright`, `@gltf-transform/*`, `sharp`, `zod`, and so on). `esbuild`, used only
 to bundle the browser app at build time, is MIT-licensed.
+
+## FSD50K
+
+The optional audio library uses labels and clip metadata from FSD50K v1.0 by Eduardo Fonseca,
+Xavier Favory, Jordi Pons, Frederic Font and Xavier Serra. The dataset is under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The ingest selects CC0 clips,
+converts the audio to Ogg Vorbis, and uses the labels and metadata for search.
+[FSD50K v1.0 dataset](https://doi.org/10.5281/zenodo.4060432).
