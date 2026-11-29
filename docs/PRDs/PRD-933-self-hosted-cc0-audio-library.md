@@ -93,7 +93,7 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   re-encode, a transcode forced to 32 kbps) — Evidence: 2 tests passed in the ingest suite. The test went red before the gates existed. It also checks DC offset and rejects a playlist named as WAV before decode.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
   audio packs, every row with source URL, author, licence and duration. — proof: `npx tsx
-  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: `ingest.ts --packs` and `report.ts` measured 26 Kenney clips and 8 Tallbeard 2024 Q2 loops. The 34 accepted files total 6,416,298 bytes. The full laptop run is in progress.
+  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: `ingest.ts --packs` and `report.ts` measured 26 Kenney clips and 8 Tallbeard 2024 Q2 loops. The 34 accepted files total 6,416,298 bytes. The first verified FSD50K development volume contains 2,605 complete CC0 WAV entries. A laptop probe ran the same ingest gates on two disjoint ranges of that volume. It accepted 1,480 files (115,943,647 bytes) and refused 1,125. Of those refusals, 767 started with headroom failures, 342 with spectrum drift, 14 with DC offset, and two with silence. The full laptop run is in progress.
 - [x] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
   by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
   `pnpm test:cf hosting/cloudflare/test/asset-cache` — Evidence: 62 tests passed across seven Miniflare suites. The audio spec seeded three rows and checked FTS, filters, the hash-based R2 path, immutable playback, and takedown. The spec went red before the seed route existed.
@@ -111,6 +111,10 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   tests/audio-library-ingest.test.ts` — Evidence: the CLI reports usage and exits 1 for each oversized manifest. The test went red before the report and guard existed.
 
 ## Blocked on
+
+- AC-2 needs an owner decision on the minimum clip count. The official metadata has 19,873 CC0 candidates.
+  The verified first volume alone disqualifies 1,125, leaving a maximum of 18,748 before the rest of the
+  corpus is checked. Confirm whether to accept the measured FSD50K subset with the current gates.
 
 - Production upload of about 20,000 objects to R2 and D1, and the Worker deploy — unblocked by João's explicit
   go-ahead after AC-1 to AC-4 pass locally.
