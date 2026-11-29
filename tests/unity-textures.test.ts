@@ -1,4 +1,4 @@
-import { symlink, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { writePsd } from "ag-psd";
@@ -168,6 +168,32 @@ describe("ag-psd is fetched on the first PSD import (PRD-942)", () => {
     await Promise.all([first, second]);
     expect(commands).toHaveLength(1);
     expect(first).toBe(second);
+  });
+
+  it("quotes a cache path with a space for cmd.exe on Windows", async () => {
+    const directory = await scratchDirectory("ag-psd-win-");
+    // `C:\Users\John Doe\…` is an ordinary Windows profile path, and `shell: true` joins the
+    // arguments into a command line: unquoted, npm reads `--prefix C:\Users\John` and installs
+    // somewhere else. The exact arguments are what this case pins.
+    const prefix = join(directory, "John Doe", "threenative-asset-mcp", "ag-psd");
+    await mkdir(prefix, { recursive: true });
+    const commands: string[][] = [];
+    const shells: boolean[] = [];
+    await loadAgPsd({
+      importInstalled: absent,
+      platform: "win32",
+      prefix,
+      runCommand: async (_file, args, options) => {
+        commands.push([...(args ?? [])]);
+        shells.push(options?.shell === true);
+        await symlink(join(process.cwd(), "node_modules"), join(prefix, "node_modules"), "dir");
+        return { stderr: "", stdout: "" };
+      },
+    });
+    expect(shells).toEqual([true]);
+    expect(commands).toEqual([
+      ["install", "--no-save", "--prefix", `"${prefix}"`, "ag-psd@31.0.3"],
+    ]);
   });
 
   it("runs npm through a shell only on Windows", async () => {

@@ -63,6 +63,15 @@ export interface IAgPsdOptions {
 const fetchByCache = new Map<string, Promise<AgPsd>>();
 
 /**
+ * One argument safe to hand `cmd.exe`. With `shell: true` Node joins the arguments into a command
+ * line without quoting them, so a cache path such as `C:\Users\John Doe\…` splits at the space and
+ * npm installs into the wrong place. Whitespace or a cmd metacharacter gets double quotes.
+ */
+function shellArgument(argument: string): string {
+  return /[\s&|<>^()"]/u.test(argument) ? `"${argument.replaceAll('"', '""')}"` : argument;
+}
+
+/**
  * `ag-psd`, from the tree it was installed in or else fetched once into the cache above. A missing
  * copy is not a dependency error: PSD import is rare enough that paying 5 MB for every install is
  * worse than one wait, and the error names the exact command when the fetch fails (PRD-942).
@@ -91,13 +100,15 @@ async function resolveAgPsd(options: IAgPsdOptions & { prefix: string }): Promis
   const installed = join(prefix, "node_modules", "ag-psd");
   const command = `npm install --no-save --prefix ${prefix} ag-psd@${AG_PSD_VERSION}`;
   if (!existsSync(installed)) {
+    const platform = options.platform ?? process.platform;
+    // Windows starts a `.cmd` shim through a shell, never directly, and a shell needs its spaces quoted.
+    const shell = platform === "win32";
+    const args = ["install", "--no-save", "--prefix", prefix, `ag-psd@${AG_PSD_VERSION}`];
     try {
-      await (options.runCommand ?? execFileAsync)(
-        "npm",
-        ["install", "--no-save", "--prefix", prefix, `ag-psd@${AG_PSD_VERSION}`],
-        // Windows starts a `.cmd` shim through a shell, never directly.
-        { shell: (options.platform ?? process.platform) === "win32", timeout: 180_000 },
-      );
+      await (options.runCommand ?? execFileAsync)("npm", shell ? args.map(shellArgument) : args, {
+        shell,
+        timeout: 180_000,
+      });
     } catch (error) {
       const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
       throw new UnityTextureError(
