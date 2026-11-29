@@ -163,20 +163,38 @@ describeWithTools(["ffmpeg"], "audio library ingest", () => {
   });
 });
 
+it("rejects an invalid late manifest row before seeding", async ({ onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), "audio-library-preflight-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, "manifest.jsonl");
+  const row = {
+    ...metadata, license: "cc0", sha256: "a".repeat(64), pcmSha256: "b".repeat(64),
+    sampleRate: 44100, channels: 1, durationSeconds: 1, sizeBytes: 1,
+  };
+  const invalid = { ...row, sha256: "c".repeat(64), tags: ["x".repeat(129)] };
+  await writeFile(path, [row, invalid].map((entry) => JSON.stringify(entry)).join("\n"));
+  const seed = command("seed", path);
+  expect(seed.status).toBe(1);
+  expect(seed.stderr).toMatch(/Invalid manifest row 2/);
+  expect(seed.stdout).toBe("");
+});
+
 it("reports usage and refuses either limit before opening audio files", async ({ onTestFinished }) => {
   const root = await mkdtemp(join(tmpdir(), "audio-library-report-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const path = join(root, "manifest.jsonl");
   const row = {
     ...metadata, license: "cc0", sha256: "a".repeat(64), pcmSha256: "b".repeat(64),
-    sampleRate: 44100, channels: 1, durationSeconds: 1, sizeBytes: 10_000_000_001,
+    sampleRate: 44100, channels: 1, durationSeconds: 1, sizeBytes: 25_000_000,
   };
-  await writeFile(path, JSON.stringify(row) + "\n");
+  await writeFile(path, Array.from({ length: 401 }, (_, i) => JSON.stringify({
+    ...row, sha256: i.toString(16).padStart(64, "0"),
+  })).join("\n"));
   const report = command("report", path);
   expect(report.status, report.stderr).toBe(0);
   expect(JSON.parse(report.stdout)).toMatchObject({
-    r2Bytes: 10_000_000_001, vectorDimensions: 384, projectedMonthlyUsd: expect.any(Number),
-    acceptedBySource: { fsd50k: 1 },
+    r2Bytes: 10_025_000_000, vectorDimensions: 401 * 384, projectedMonthlyUsd: expect.any(Number),
+    acceptedBySource: { fsd50k: 401 },
   });
   const bytes = command("seed", path);
   expect(bytes.status).toBe(1);

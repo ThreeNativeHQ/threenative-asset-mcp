@@ -12,24 +12,25 @@ const DIMENSIONS_PER_CLIP = 384;
 
 const text = z.string().trim().min(1);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+// Match the upload limits in the Studio Worker's assetCacheAudio.ts.
 export const metadataSchema = z.object({
   source: text,
-  category: z.array(text).min(1),
-  title: text,
-  description: z.string(),
-  tags: z.array(text),
+  category: z.array(text.max(128)).min(1).max(64),
+  title: text.max(512),
+  description: z.string().max(20_000),
+  tags: z.array(text.max(128)).max(128),
   loop: z.boolean(),
-  sourceUrl: z.url({ protocol: /^https$/ }),
-  author: text,
+  sourceUrl: z.url({ protocol: /^https$/ }).max(1024),
+  author: text.max(256),
   license: z.literal("cc0"),
-  attribution: text,
+  attribution: text.max(2048),
 });
 
 export const manifestRowSchema = metadataSchema.extend({
   sha256,
   pcmSha256: sha256,
-  sizeBytes: z.number().int().positive(),
-  durationSeconds: z.number().positive(),
+  sizeBytes: z.number().int().positive().max(25_000_000),
+  durationSeconds: z.number().positive().max(60),
   sampleRate: z.number().int().positive(),
   channels: z.number().int().min(1).max(2),
   gainDb: z.number().nonpositive().default(0),

@@ -167,10 +167,10 @@ export async function ingestAudio(
           if (drift > 1.5) throw new Error(`Transcode spectrum ${band} changed by ${drift.toFixed(2)} dB (limit 1.5 dB).`);
         }
         const ogg = await readFile(encoded);
-        row = {
+        row = manifestRowSchema.parse({
           ...metadata, sha256: hash(ogg), pcmSha256, sizeBytes: ogg.length,
           channels: after.channels, sampleRate: after.sampleRate, durationSeconds: after.durationSeconds, gainDb,
-        };
+        });
       }
       return { row, checkpoint, ...(encoded === undefined ? {} : { encoded }) };
     } catch (error) {
