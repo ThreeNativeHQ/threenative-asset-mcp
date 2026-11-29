@@ -1,3 +1,5 @@
+import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import {
@@ -36,6 +38,7 @@ const AudioSourceSchema = z.object({
   caution: z.string().max(1_000).optional(),
 });
 
+const KnownFlagSchema = z.union([z.boolean(), z.literal("unknown")]);
 const AudioAssetSchema = z.object({
   id: z.string().max(200),
   sourceId: AudioSourceIdSchema,
@@ -44,8 +47,8 @@ const AudioAssetSchema = z.object({
   kind: AudioKindSchema,
   tags: z.array(z.string().max(100)).max(50),
   license: z.string().max(500),
-  commercialUse: z.boolean(),
-  attributionRequired: z.boolean(),
+  commercialUse: KnownFlagSchema,
+  attributionRequired: KnownFlagSchema,
   attributionText: z.string().max(1_000).optional(),
   sourcePageUrl: z.url().max(2_048),
   downloadUrl: z.url().max(2_048),
@@ -64,7 +67,7 @@ function successResult<T extends Record<string, unknown>>(output: T) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof AudioCatalogError ||
+    error instanceof ProvenanceError || error instanceof AssetLicenseError || error instanceof AudioCatalogError ||
     error instanceof AudioInspectError ||
     error instanceof AudioGenerateError
       ? {
@@ -127,6 +130,7 @@ const THREENATIVE_AUDIO = /^threenative-([0-9a-f-]{36})$/u;
 /** PRD-120. A ThreeNative sound as a catalog row: id `threenative-<uuid>`, fetched by audio_download_asset. */
 function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNativeItem) {
   const url = threenative.fileUrl(item);
+  const license = identifyLicense(item.license);
   return {
     id: `threenative-${item.id}`,
     sourceId: "threenative" as const,
@@ -134,9 +138,9 @@ function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNati
     description: item.tier === "public" ? "ThreeNative seeded sound effect." : "A sound from your ThreeNative Studio cache, 0 credits.",
     kind: "sfx" as const,
     tags: item.tags.split(/\s+/u).filter(Boolean).slice(0, 50),
-    license: item.tier === "public" ? item.license : "ThreeNative Studio Terms",
-    commercialUse: true,
-    attributionRequired: false,
+    license: item.license === "ThreeNative Studio asset cache" ? "unknown" : item.license,
+    commercialUse: license === "unknown" ? "unknown" as const : ["cc0", "cc-by", "cc-by-sa", "mit", "ofl"].includes(license),
+    attributionRequired: license === "unknown" ? "unknown" as const : license.startsWith("cc-by"),
     sourcePageUrl: url,
     downloadUrl: url,
     fileName: `${item.id}.wav`,
@@ -188,6 +192,8 @@ export function createAudioSearchHandler(
 }
 
 export const AudioDownloadInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  allowNonCommercial: z.boolean().optional(),
   assetId: z.string().trim().regex(/^[a-z0-9-]+$/).max(200),
   acceptLicense: z.literal(true).describe(
     "Required acknowledgement that the caller reviewed and accepts the asset license returned by audio_search_assets.",
@@ -202,7 +208,7 @@ export const AudioDownloadOutputSchema = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   alreadyExisted: z.boolean(),
   license: z.string().max(500),
-  attributionRequired: z.boolean(),
+  attributionRequired: KnownFlagSchema,
   attributionText: z.string().max(1_000).optional(),
   sourcePageUrl: z.url().max(2_048),
 });
@@ -214,35 +220,50 @@ export function createAudioDownloadHandler(
   return async (rawInput: z.input<typeof AudioDownloadInputSchema>) => {
     try {
       const input = AudioDownloadInputSchema.parse(rawInput);
+      const project = await gameRoot(input.projectRoot);
+      const allowNonCommercial = input.allowNonCommercial;
       const own = THREENATIVE_AUDIO.exec(input.assetId);
       if (own && threenative) {
         const signal = AbortSignal.timeout(30_000);
-        const item = (await threenative.publicItem(own[1]!, signal)) ?? {
+        const item = (await threenative.publicItem(own[1]!, signal)) ??
+          (await threenative.studioItem(own[1]!, "custom", signal)) ?? {
           author: "ThreeNative Studio",
           hasPreview: false,
           id: own[1]!,
-          license: "ThreeNative Studio Terms",
+          license: "unknown",
           origin: "custom" as const,
           prompt: input.assetId,
           tags: "",
           tier: "studio" as const,
           type: "audio" as const,
         };
-        const saved = await threenative.downloadAudio(item, client.directory);
+        const license = identifyLicense(item.license);
+        checkLicense(license, allowNonCommercial);
+        const saved = await threenative.downloadAudio(item, project ? await gameAssets(project) : client.directory);
+        await recordProvenance(project ?? client.directory, [saved.path], {
+          license, source: "threenative", sourceUrl: threenative.fileUrl(item), author: item.author,
+          attribution: `${item.prompt} by ${item.author}`, allowNonCommercial,
+        });
         return successResult(
           AudioDownloadOutputSchema.parse({
             ...saved,
             assetId: input.assetId,
             sourceId: "threenative",
-            license: item.tier === "public" ? item.license : "ThreeNative Studio Terms",
-            attributionRequired: false,
+            license: item.license === "ThreeNative Studio asset cache" ? "unknown" : item.license,
+            attributionRequired: license === "unknown" ? "unknown" : license.startsWith("cc-by"),
             sourcePageUrl: threenative.fileUrl(item),
           }),
         );
       }
-      return successResult(
-        AudioDownloadOutputSchema.parse(await client.downloadAsset(input.assetId)),
-      );
+      const asset = client.getAsset(input.assetId);
+      const license = identifyLicense(asset.license);
+      checkLicense(license, allowNonCommercial);
+      const saved = await client.downloadAsset(input.assetId, project ? await gameAssets(project) : undefined);
+      await recordProvenance(project ?? client.directory, [saved.path], {
+        license, source: asset.sourceId, sourceUrl: asset.sourcePageUrl,
+        attribution: asset.attributionText, allowNonCommercial,
+      });
+      return successResult(AudioDownloadOutputSchema.parse(saved));
     } catch (error) {
       return errorResult(error);
     }

@@ -1,3 +1,4 @@
+import { applyLicenseDocuments, importedFiles, LICENSE_DOCUMENT, type Provenance, recordProvenance, writeCredits, writeLicenseSidecars } from "../discovery/provenance.js";
 import { createHash } from "node:crypto";
 import { copyFile, readdir, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createReadStream, readFileSync, statfs } from "node:fs";
@@ -543,6 +544,8 @@ export interface ImportReport {
 }
 
 export interface ImportUnrealRequest {
+  readonly projectRoot?: string | undefined;
+  readonly provenance?: Provenance;
   readonly sourceDir: string;
   readonly outputDir: string;
   readonly listingId?: string | undefined;
@@ -3229,6 +3232,9 @@ export async function importUnrealDirectory(
   const lodsArg = requestedLods.length === 1 && requestedLods[0] === 0 ? undefined : requestedLods.join(",");
 
   const files = await listFiles(sourceDir);
+  const provenance = request.provenance && applyLicenseDocuments(request.provenance,
+    await Promise.all(files.filter((file) => file.size <= 64 * 1024 && LICENSE_DOCUMENT.test(basename(file.path)))
+      .map((file) => readFile(file.path, "utf8"))));
   const packages = files.filter((file) => [".uasset", ".umap"].includes(extname(file.path).toLowerCase()));
   if (packages.length === 0) {
     throw new ImportError(
@@ -3280,6 +3286,7 @@ export async function importUnrealDirectory(
     const parsed = JSON.parse(existing) as ImportReport;
     if (parsed.cacheKey === cacheKey) {
       log(`Reusing the existing import at ${outputDir}.`);
+      if (provenance) await recordProvenance(request.projectRoot ?? outputDir, await importedFiles(outputDir), provenance);
       return { ...parsed, reused: true };
     }
     throw new ImportError(
@@ -6897,7 +6904,14 @@ export async function importUnrealDirectory(
     };
 
     await writeFile(join(promotion, "import-report.json"), `${JSON.stringify(report, null, 2)}\n`);
-    await rename(promotion, outputDir);
+    if (provenance) {
+      const lines = await writeLicenseSidecars(promotion, await importedFiles(promotion), provenance);
+      if (!request.projectRoot) await writeCredits(promotion, lines);
+      await rename(promotion, outputDir);
+      if (request.projectRoot) await writeCredits(request.projectRoot, lines);
+    } else {
+      await rename(promotion, outputDir);
+    }
     // The staging PNGs are still on disk here and are removed in `finally`.
     if (request.proofSources) await request.proofSources(proofByGlb, report);
     log(

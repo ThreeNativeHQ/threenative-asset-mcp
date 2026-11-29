@@ -39,16 +39,12 @@ const SEARCH_TOOLS = new Set([
 
 const STRIP_SEARCH_ITEM_KEYS = new Set([
   "nativeId",
-  "sourceUrl",
   "thumbnailUrl",
   "categoryId",
-  "authors",
   "attributes",
   "downloadReason",
   "files",
   "browseUrls",
-  "licenseSummary",
-  "attribution",
   "hd",
 ]);
 
@@ -56,18 +52,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function compactLicense(license: unknown): unknown {
-  if (!isRecord(license)) return license;
-  const { url: _u, evidence: _e, ...rest } = license;
-  return rest;
-}
-
 function compactSearchItem(item: unknown): unknown {
   if (!isRecord(item)) return item;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(item)) {
     if (STRIP_SEARCH_ITEM_KEYS.has(k)) continue;
-    out[k] = k === "license" ? compactLicense(v) : v;
+    out[k] = v;
   }
   return out;
 }
@@ -89,8 +79,7 @@ function compactPolyhavenFiles(data: Record<string, unknown>): Record<string, un
 }
 
 function compactDownloadPayload(data: Record<string, unknown>): Record<string, unknown> {
-  const { receipt: _r, ...rest } = data;
-  if ("license" in rest) rest.license = compactLicense(rest.license);
+  const rest = { ...data };
   if (Array.isArray(rest.files)) {
     rest.files = rest.files.map((f) => {
       if (!isRecord(f)) return f;
@@ -107,7 +96,6 @@ export function compactStudioPayload(toolName: string, raw: unknown): unknown {
 
   if (Array.isArray(data.warnings) && data.warnings.length === 0) delete data.warnings;
   if (data.truncated === false) delete data.truncated;
-  if ("license" in data) data.license = compactLicense(data.license);
 
   for (const listKey of ["assets", "models", "results", "sources"] as const) {
     if (Array.isArray(data[listKey])) {

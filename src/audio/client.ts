@@ -173,9 +173,9 @@ export class AudioCatalogClient {
     return asset;
   }
 
-  async downloadAsset(assetId: string): Promise<AudioDownloadResult> {
+  async downloadAsset(assetId: string, directoryOverride?: string): Promise<AudioDownloadResult> {
     const asset = this.getAsset(assetId);
-    const root = await this.ensureDirectory(this.downloadDir);
+    const root = await this.ensureDirectory(directoryOverride ?? this.downloadDir);
     const directory = await this.ensureDirectory(join(root, asset.sourceId, asset.id));
     if (!isInside(directory, root)) {
       throw new AudioCatalogError(

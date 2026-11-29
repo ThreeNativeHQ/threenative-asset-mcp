@@ -1,3 +1,4 @@
+import { applyLicenseDocuments, importedFiles, LICENSE_DOCUMENT, type Provenance, recordProvenance } from "../discovery/provenance.js";
 /**
  * Unity package to GLB. Opens the package (PRD-615), converts each model with headless Blender, replaces
  * Blender's materials with the ones Unity binds (`externalObjects`, else a search by name), writes textures,
@@ -42,12 +43,13 @@ export const UNITY_IMPORTER_VERSION = 8;
 
 const SUPPORTED_MODELS = new Set([".fbx", ".obj", ".blend"]);
 const NEEDS_DCC = new Set([".max", ".ma", ".mb"]);
-const LICENSE_FILE = /^(licen[sc]e|copying|notice|third[-_ ]?party[-_ ]?notices?)(\.[a-z0-9]+)?$/i;
 const BLENDER_TIMEOUT_MS = 900_000;
 
 export interface UnityImportOptions {
   readonly source: string;
   readonly outputDir: string;
+  readonly projectRoot?: string | undefined;
+  readonly provenance?: Provenance;
   /** Model and prefab paths, file names or names without extension. Omit to convert every supported model and prefab. */
   readonly assets?: readonly string[];
   /** Longest edge of written textures. Unset keeps the source size. */
@@ -221,7 +223,7 @@ function selectPrefabs(database: UnityAssetDatabase, assets: readonly string[] |
 async function readLicenseFiles(database: UnityAssetDatabase): Promise<ReportLicenseFile[]> {
   const found: ReportLicenseFile[] = [];
   for (const entry of [...database.entries.values()].sort((a, b) => (a.path < b.path ? -1 : 1))) {
-    if (entry.assetFile === undefined || !LICENSE_FILE.test(basename(entry.path))) continue;
+    if (entry.assetFile === undefined || !LICENSE_DOCUMENT.test(basename(entry.path))) continue;
     const bytes = await readFile(entry.assetFile);
     found.push({
       path: entry.path,
@@ -584,6 +586,8 @@ export async function importUnityPackage(options: UnityImportOptions): Promise<U
   const database = await openUnityPackage(options.source);
   const work = await mkdtemp(join(tmpdir(), "threenative-unity-import-"));
   try {
+    const licenseFiles = await readLicenseFiles(database);
+    const provenance = options.provenance && applyLicenseDocuments(options.provenance, licenseFiles.map((file) => file.excerpt));
     const inventory = inventoryUnityAssets(database);
     const { chosen, skipped } = selectModels(database, options.assets);
     const prefabEntries = selectPrefabs(database, options.assets);
@@ -677,7 +681,7 @@ export async function importUnityPackage(options: UnityImportOptions): Promise<U
         skipped: skipped.length,
         failed: failed.length,
       },
-      licenseFiles: await readLicenseFiles(database),
+      licenseFiles,
       models,
       prefabs,
       materialAssets,
@@ -688,6 +692,7 @@ export async function importUnityPackage(options: UnityImportOptions): Promise<U
       durationMs: Math.round(performance.now() - started),
     };
     await writeFile(join(options.outputDir, "import-report.json"), `${JSON.stringify(report, null, 2)}\n`);
+    if (provenance) await recordProvenance(options.projectRoot ?? options.outputDir, await importedFiles(options.outputDir), provenance);
     return report;
   } finally {
     await rm(work, { recursive: true, force: true });

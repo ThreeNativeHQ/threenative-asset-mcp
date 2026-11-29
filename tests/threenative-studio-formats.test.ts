@@ -135,3 +135,22 @@ describe("Studio cache representation and provenance", () => {
     }
   });
 });
+
+it("keeps asset provenance and the credit warning in Studio", async () => {
+  const { compactStudioPayload, applyStudioProfileFilter } = await import("../src/studio-profile.js");
+  const { McpServer } = await import("@modelcontextprotocol/server");
+  const license = { name: "CC BY", url: "https://creativecommons.org/licenses/by/4.0/", evidence: "Credit Ada" };
+  const item = { license, author: "Ada", authors: ["Ada"], attribution: "Credit Ada", sourceUrl: "https://example.com/model" };
+  expect(compactStudioPayload("asset_search", { results: [item] })).toEqual({ results: [item] });
+  const receipt = { ...item, fetchedAt: "2026-11-28T21:00:00Z" };
+  expect(compactStudioPayload("asset_download", { receipt })).toEqual({ receipt });
+  const server = new McpServer({ name: "test", version: "1.0.0" });
+  const register = vi.spyOn(server, "registerTool");
+  applyStudioProfileFilter(server, "studio");
+  server.registerTool("audio_generate_sound", {
+    description: "SPENDS PROVIDER CREDITS. " + "word ".repeat(80),
+  }, async () => ({ content: [] }));
+  const description = register.mock.calls[0]?.[1].description;
+  expect(description).toMatch(/^SPENDS PROVIDER CREDITS\./u);
+  expect(description?.length).toBeLessThanOrEqual(160);
+});

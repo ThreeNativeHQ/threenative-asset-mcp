@@ -4,13 +4,14 @@ import {
   Uint8ArrayWriter,
   ZipWriter,
 } from "@zip.js/zip.js";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { BundleAssetClient } from "../src/bundle/client.js";
+import { createBundleDownloadAnimationHandler } from "../src/tools/bundle.js";
 import type { ResolvedItchUpload } from "../src/itch/client.js";
 
 const temporaryDirectories: string[] = [];
@@ -250,6 +251,23 @@ describe("selective remote bundle access", () => {
     expect(output.getRoot().listAnimations().map((item) => item.getName())).toEqual([
       "Jog_Fwd_Loop",
     ]);
+  });
+
+  it("puts only the selected animation and its licence in the game", async () => {
+    const { client } = await fixtureClient();
+    const projectRoot = await temporaryDirectory();
+    const packId = "quaternius-universal-animation-library-1";
+    const uploadId = "17958403";
+    const result = await createBundleDownloadAnimationHandler(client)({
+      projectRoot, packId, uploadId, animationName: "Jog_Fwd_Loop", acceptLicense: true,
+      entryPath: "Universal Animation Library/UAL1_Standard.glb",
+    });
+    if ("isError" in result) throw new Error(JSON.stringify(result));
+    expect(result.structuredContent.path).toContain(join(projectRoot, "assets"));
+    expect(JSON.parse(await readFile(result.structuredContent.path + ".license.json", "utf8")))
+      .toMatchObject({ license: "cc0" });
+    await expect(lstat(join(projectRoot, "assets", "bundles", packId, uploadId, "entries")))
+      .rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("downloads one ordinary archive entry without saving the full ZIP", async () => {

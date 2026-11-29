@@ -493,6 +493,9 @@ export async function retargetClip(
 
   const sampleRate = options.sampleRate ?? 30;
   const frameCount = Math.max(2, Math.ceil(duration * sampleRate) + 1);
+  if (!Number.isFinite(frameCount) || frameCount * (sourceOrder.length + targetOrder.length) > 2_000_000) {
+    throw new RigAssetError("RIG_LIMIT_EXCEEDED", "The donor timeline and skeleton exceed the retarget sampling budget.");
+  }
   const times = new Float32Array(frameCount);
   for (let frame = 0; frame < frameCount; frame += 1) {
     times[frame] = Math.min(duration, frame / sampleRate);
@@ -591,8 +594,10 @@ export async function retargetClip(
       );
   }
 
-  // When the hips are the root bone, the root-motion channel below already owns their translation.
-  const hipsAtRoot = options.rootMotion === true && hips?.target === targetJoints[0];
+  const sourceRootName = mapping.map.get(targetJoints[0]!.getName()) ?? sourceJoints[0]!.getName();
+  const targetRoot = targetJoints.find((joint) => mapping.map.get(joint.getName()) === sourceRootName) ?? targetJoints[0]!;
+  // A Mixamo donor roots at Hips. Emit one translation channel when it is also the root-motion target.
+  const hipsAtRoot = options.rootMotion === true && hips?.target === targetRoot;
   if (hips && hipsTranslation && !hipsAtRoot) {
     const output = targetDocument
       .createAccessor(`${options.clipName}-${hips.target.getName()}-translation`)
@@ -612,9 +617,7 @@ export async function retargetClip(
     const sourceHeight =
       options.sourceHeight ?? worldExtent(targetPositions(sourceDocument, sourceParents, sourceOrder));
     const scale = sourceHeight > 0 ? targetHeight / sourceHeight : 1;
-    const sourceRootName = mapping.map.get(targetJoints[0]!.getName()) ?? sourceJoints[0]!.getName();
     const sourceRoot = sourceJoints.find((joint) => joint.getName() === sourceRootName) ?? sourceJoints[0]!;
-    const targetRoot = targetJoints.find((joint) => mapping.map.get(joint.getName()) === sourceRootName) ?? targetJoints[0]!;
     const restRoot = readLocal(targetRoot).position;
     const translation = new Float32Array(frameCount * 3);
     const rootTrack = sourceTracks.get(sourceRoot);

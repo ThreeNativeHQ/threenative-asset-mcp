@@ -44,9 +44,9 @@ function licenseOf(item: ThreeNativeItem): Asset["license"] {
   return {
     name: recorded ? item.license : "ThreeNative Studio Terms",
     evidence: recorded ? `ThreeNative's catalog records ${item.license}.` : TERMS_STUDIO,
-    commercialUse: recorded ? "unknown" : "yes",
+    commercialUse: "unknown",
     // A CC-BY license requires credit; any other recorded license is not read here, so it stays unknown.
-    attributionRequired: !recorded ? "no" : /^CC[- ]?BY/iu.test(item.license) ? "yes" : "unknown",
+    attributionRequired: recorded && /^CC[- ]?BY/iu.test(item.license) ? "yes" : "unknown",
   };
 }
 

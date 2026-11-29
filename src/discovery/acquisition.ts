@@ -1,3 +1,5 @@
+import { checkLicense } from "./license.js";
+import { fromAsset, recordProvenance, writeCredits, writeLicenseSidecars } from "./provenance.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import {
@@ -57,7 +59,7 @@ export function validateFiles(detail: AssetDetail): void {
   for (const file of detail.files) {
     const path = safeRelativePath(file.path).toLowerCase();
     if (
-      paths.has(path) ||
+      path.endsWith(".license.json") || paths.has(path) ||
       [...paths].some(
         (existing) => path.startsWith(existing + "/") || existing.startsWith(path + "/"),
       )
@@ -324,7 +326,10 @@ export async function acquire(
   maxBytes: number,
   toolVersion: string,
   signal: AbortSignal,
+  options: { projectRoot?: string | undefined; allowNonCommercial?: boolean | undefined } = {},
 ) {
+  const provenance = fromAsset(detail.asset, options.allowNonCommercial);
+  checkLicense(provenance.license, options.allowNonCommercial);
   validateFiles(detail);
   if (detail.files.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0) > maxBytes)
     throw new AcquisitionError("The complete asset exceeds the selected byte budget.");
@@ -332,7 +337,8 @@ export async function acquire(
   const root = await safeDirectory(downloader.storageDirectory);
   const storage = await safeDirectory(join(root, "acquisitions"));
   const identity = detailIdentity(detail);
-  const directory = join(storage, identity);
+  const directory = join(storage, options.allowNonCommercial ? `${identity}-override` : identity);
+  const creditsRoot = options.projectRoot ?? root;
   const receiptPath = join(directory, "asset.acquisition.json");
   const result = (receipt: AcquisitionReceipt, alreadyExisted: boolean) => ({
     directory,
@@ -415,6 +421,9 @@ export async function acquire(
       throw new AcquisitionError("Cached acquisition exceeds selected byte budget.");
     await validateGltf(directory, detail.files);
     signal.throwIfAborted();
+    await recordProvenance(creditsRoot, receipt.files.map((file) => join(directory, file.path)), {
+      ...provenance, acquiredAt: receipt.fetchedAt,
+    });
     return result(receipt, true);
   }
   const stage = await mkdtemp(join(storage, ".stage-"));
@@ -480,8 +489,12 @@ export async function acquire(
     } finally {
       await receiptFile.close();
     }
+    const lines = await writeLicenseSidecars(originals, files.map((file) => join(originals, file.path)), {
+      ...provenance, acquiredAt: receipt.fetchedAt,
+    });
     signal.throwIfAborted();
     await rename(originals, directory);
+    await writeCredits(creditsRoot, lines);
     return result(receipt, false);
   } finally {
     await rm(stage, { recursive: true, force: true });

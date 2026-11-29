@@ -1,3 +1,5 @@
+import { checkLicense, identifyLicense, restrictedLicense } from "./license.js";
+import { fromAsset, gameAssets, gameRoot, ProjectRootSchema } from "./provenance.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DirectAssetDownloader } from "../download/direct-asset-downloader.js";
@@ -67,6 +69,8 @@ export const AssetGetInputSchema = z.strictObject({
 export const AssetDownloadInputSchema = z.strictObject({
   planToken: z.string().min(1).max(100),
   acceptLicense: z.literal(true),
+  allowNonCommercial: z.boolean().optional(),
+  projectRoot: ProjectRootSchema,
   maxBytes: z.number().int().positive().optional(),
 });
 
@@ -351,9 +355,16 @@ export class AssetFederation {
         Math.min(item.providerRank, 100) / 100
       );
     };
+    const freeOrder = { yes: 0, unknown: 1, no: 2 };
+    const licenseOrder = (item: Asset) => {
+      const license = identifyLicense(item.license.url, item.license.name);
+      return license === "cc0" ? 0 : restrictedLicense(license) ? 2 : 1;
+    };
     const results = [...found.values()]
       .sort(
         (a, b) =>
+          freeOrder[a.free] - freeOrder[b.free] ||
+          licenseOrder(a) - licenseOrder(b) ||
           score(b) - score(a) ||
           a.provider.localeCompare(b.provider) ||
           a.nativeId.localeCompare(b.nativeId),
@@ -362,6 +373,7 @@ export class AssetFederation {
       .map((item) => ({
         ...item,
         rankingFactors: [
+          "Free results and CC0 licences first",
           "Lexical title relevance",
           "Provider-local order " + item.providerRank,
           ...(item.canDownloadNow ? ["Current guarded acquisition capability"] : []),
@@ -476,6 +488,9 @@ export class AssetFederation {
   async download(rawInput: z.input<typeof AssetDownloadInputSchema>, callerSignal?: AbortSignal) {
     const input = AssetDownloadInputSchema.parse(rawInput);
     const plan = this.currentPlan(input.planToken);
+    checkLicense(fromAsset(plan.detail.asset).license, input.allowNonCommercial);
+    const project = await gameRoot(input.projectRoot);
+    const downloader = project ? this.downloader.forDirectory(await gameAssets(project)) : this.downloader;
     const maxBytes = input.maxBytes ?? this.downloader.byteLimit;
     if (maxBytes > this.downloader.byteLimit)
       throw new FederationError(
@@ -513,7 +528,10 @@ export class AssetFederation {
         );
       }
       this.currentPlan(input.planToken);
-      return acquire(plan.detail, this.downloader, maxBytes, this.options.toolVersion, signal);
+      return acquire(plan.detail, downloader, maxBytes, this.options.toolVersion, signal, {
+        projectRoot: project,
+        allowNonCommercial: input.allowNonCommercial,
+      });
     })();
     this.acquisitions.set(plan.identity, work);
     try {

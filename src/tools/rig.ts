@@ -15,6 +15,7 @@ import { finalizeDocument } from "../rig/export.js";
 import { skinDocument } from "../rig/rig.js";
 import {
   inspectLocalAsset,
+  readBoundedFile,
   RIG_LIMITS,
   RigAssetError,
   type InspectedGlb,
@@ -380,7 +381,7 @@ const autoRigIo = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 async function readTargetDocument(path: string, limits: RigLimits): Promise<Document> {
   const resolved = await realpath(path).catch(() => null);
   if (!resolved) throw new RigAssetError("RIG_INVALID_INPUT", `No readable file at ${path}.`);
-  const bytes = new Uint8Array(await readFile(resolved));
+  const bytes = await readBoundedFile(resolved, limits.maxGlbBytes);
   if (bytes.byteLength > limits.maxGlbBytes) {
     throw new RigAssetError("RIG_INPUT_TOO_LARGE", `${path} is over the GLB byte limit.`);
   }
@@ -679,7 +680,9 @@ export function createAssetPreviewAnimationHandler(options: { limits?: RigLimits
 }
 
 const ClipSelectionSchema = z.object({
-  id: z.string().min(1).max(300).describe("Pinned donor clip id, e.g. ual1/Walk_Loop."),
+  id: z.string().min(1).max(300).describe("Pinned donor clip id, or the output animation name when donorPath is provided."),
+  donorPath: PathSchema.optional().describe("Local donor GLB with a skeleton and animation. Mixamo-style mixamorig: joints are supported."),
+  donorAnimation: z.string().min(1).max(300).optional().describe("Animation name inside donorPath. Required if the donor has multiple animations."),
   variant: z.enum(["in_place", "root_motion"]).describe("Which donor variant to retarget."),
 });
 
@@ -765,7 +768,22 @@ export function createAssetRetargetAnimationsHandler(options: AssetRetargetOptio
       }> = [];
       let lastMapping: Awaited<ReturnType<typeof retargetClip>>["mapping"] = [];
       for (const clip of input.clips) {
-        const donor = await loadDonor(clip.id, clip.variant);
+        if (clip.donorAnimation && !clip.donorPath) {
+          throw new RigAssetError("RIG_INVALID_INPUT", "donorAnimation requires donorPath.");
+        }
+        const donor = clip.donorPath ? await readTargetDocument(clip.donorPath, limits) : await loadDonor(clip.id, clip.variant);
+        if (clip.donorPath) {
+          const animations = donor.getRoot().listAnimations();
+          const matches = clip.donorAnimation
+            ? animations.filter((animation) => animation.getName() === clip.donorAnimation)
+            : animations;
+          if (matches.length !== 1) {
+            throw new RigAssetError("RIG_INVALID_INPUT", "Select exactly one animation from the local donor GLB using donorAnimation.");
+          }
+          for (const animation of animations) {
+            if (animation !== matches[0]) animation.dispose();
+          }
+        }
         const result = await retargetClip(donor, target, {
           clipName: clip.id,
           rootMotion: clip.variant === "root_motion",

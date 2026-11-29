@@ -1,3 +1,4 @@
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import { DirectAssetDownloadError } from "../download/direct-asset-downloader.js";
@@ -27,7 +28,7 @@ function success<T extends Record<string, unknown>>(output: T) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof ItchAssetError || error instanceof DirectAssetDownloadError
+    error instanceof ProvenanceError || error instanceof ItchAssetError || error instanceof DirectAssetDownloadError
       ? {
           code: error.code,
           message: error.message,
@@ -86,6 +87,8 @@ export function createItchListDownloadsHandler(client: ItchAssetClient) {
 }
 
 export const ItchDownloadInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  allowNonCommercial: z.boolean().optional(),
   packId: PackIdSchema,
   uploadId: z.string().regex(/^\d+$/).max(30),
   acceptLicense: z.literal(true).describe(
@@ -110,10 +113,16 @@ export function createItchDownloadHandler(client: ItchAssetClient) {
   return async (raw: z.input<typeof ItchDownloadInputSchema>) => {
     try {
       const input = ItchDownloadInputSchema.parse(raw);
-      const { pack, upload, result } = await client.download(
+      const root = await gameRoot(input.projectRoot);
+      const { pack, upload, result, directory } = await client.download(
         input.packId,
         input.uploadId,
+        root ? await gameAssets(root) : undefined,
       );
+      await recordProvenance(root ?? directory, [result.path], {
+        license: "cc0", source: "itch", sourceUrl: pack.pageUrl, author: pack.sourceId,
+        attribution: `${pack.name} by ${pack.sourceId}`, allowNonCommercial: input.allowNonCommercial,
+      });
       return success(
         ItchDownloadOutputSchema.parse({
           packId: pack.id,

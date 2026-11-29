@@ -1,3 +1,4 @@
+import type { Provenance } from "../discovery/provenance.js";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
@@ -47,6 +48,8 @@ export interface FabUnityImportRequest {
   readonly maxTextureSize: number | undefined;
   readonly downloadRoot: string;
   readonly license: LicenseDecision;
+  readonly provenance?: Provenance;
+  readonly projectRoot?: string | undefined;
   readonly runImport: typeof importUnityPackage;
   readonly environment: NodeJS.ProcessEnv;
   readonly log: (message: string) => void;
@@ -110,6 +113,8 @@ export async function importFabUnity(request: FabUnityImportRequest) {
   const report = await request.runImport({
     source,
     outputDir,
+    ...(request.provenance ? { provenance: request.provenance } : {}),
+    projectRoot: request.projectRoot,
     ...(request.assets ? { assets: request.assets } : {}),
     ...(request.maxTextureSize !== undefined ? { maxTextureSize: request.maxTextureSize } : {}),
     environment: request.environment,
