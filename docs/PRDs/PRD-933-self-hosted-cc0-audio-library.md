@@ -93,19 +93,19 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   re-encode, a transcode forced to 32 kbps) — Evidence: 2 tests passed in the ingest suite. The test went red before the gates existed. It also checks DC offset and rejects a playlist named as WAV before decode.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
   audio packs, every row with source URL, author, licence and duration. — proof: `npx tsx
-  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: pending.
-- [ ] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
+  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: `ingest.ts --packs` and `report.ts` measured 26 Kenney clips and 8 Tallbeard 2024 Q2 loops. The 34 accepted files total 6,416,298 bytes. The full laptop run is in progress.
+- [x] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
   by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
-  `pnpm vitest run hosting/cloudflare/test/asset-cache-audio.test.ts` — Evidence: pending.
-- [ ] AC-4 [local]: On a fixed set of 20 queries, hybrid search finds a relevant clip in the top 5 for at least 3
+  `pnpm test:cf hosting/cloudflare/test/asset-cache` — Evidence: 62 tests passed across seven Miniflare suites. The audio spec seeded three rows and checked FTS, filters, the hash-based R2 path, immutable playback, and takedown. The spec went red before the seed route existed.
+- [x] AC-4 [local]: On a fixed set of 20 queries, hybrid search finds a relevant clip in the top 5 for at least 3
   queries that FTS alone misses (for example "footsteps on gravel" finding "walking stones"). — proof:
-  `scripts/audio-library/search-eval.ts` against the local Worker — Evidence: pending.
-- [ ] AC-5 [local]: Through the packed MCP, `audio_search_assets` with `category` and duration filters returns a
+  `npx tsx scripts/audio-library/search-eval.ts <Studio worktree>` — Evidence: local BGE inference and a local cosine index drove the Studio Worker in Miniflare. Hybrid found the right result in the top five for 20 of 20 synthetic cases. FTS found 10 of 20, so hybrid recovered 10 misses.
+- [x] AC-5 [local]: Through the packed MCP, `audio_search_assets` with `category` and duration filters returns a
   library clip, and `audio_download_asset` writes the `.ogg` into the game with its credits line. — proof:
-  `npx vitest run tests/mcp-smoke.test.ts` — Evidence: pending.
-- [ ] AC-6 [local]: The downloaded file decodes in Chromium (`decodeAudioData`) and in the native runtime, and a
+  `npm run build` and `npx vitest run tests/mcp-smoke.test.ts` — Evidence: 18 tests passed. The packed MCP used the filter parameters, made public requests without a token, and saved the Vorbis bytes, credits line, and license sidecar. The new test went red before the MCP sent the filters.
+- [x] AC-6 [local]: The downloaded file decodes in Chromium (`decodeAudioData`) and in the native runtime, and a
   declared loop plays 3 wraps with no seam above the inspector's loop threshold on both. — proof:
-  `npx vitest run tests/audio-library-playback.test.ts` (Playwright Chromium + engine native smoke) — Evidence: pending.
+  `TN_NATIVE_MYSTRAL_BIN=<engine mystral binary> xvfb-run -a npx vitest run tests/audio-library-playback.test.ts` — Evidence: two tests passed. Chromium rendered the loop offline. The native host played it through SDL's disk driver. All three measured wraps in each output passed the inspector's 1.5× seam threshold.
 - [x] AC-7 [local]: The report prints total R2 bytes, stored vector dimensions and projected monthly cost, and the
   seed command refuses a manifest over 10 GB or 10M dimensions. — proof: `npx vitest run
   tests/audio-library-ingest.test.ts` — Evidence: the CLI reports usage and exits 1 for each oversized manifest. The test went red before the report and guard existed.
@@ -151,17 +151,17 @@ words. Read archives in their own empty directory (untrusted data). Write atomic
   `report.ts` — covers AC-2.
 
 #### Phase 2: The Worker stores and searches library rows (live-studio)
-**Status:** NOT STARTED
+**Status:** DONE locally. [Studio draft PR #358](https://github.com/ThreeNativeHQ/threenative-studio/pull/358).
 **Files:** `hosting/cloudflare/migrations/0042_asset_cache_audio_library.sql`, `src/assetCache.ts` (filters,
 hybrid merge), `src/assetCachePublic.ts` (row by id, immutable headers), `wrangler.jsonc` (Vectorize, AI),
-`test/asset-cache-audio.test.ts`; `scripts/audio-library/seed.ts` and `search-eval.ts` in this repo.
-- [ ] Seeded rows come back by text, category and duration, keyed by content hash. — proof: AC-3 test — covers AC-3.
-- [ ] Hybrid search beats FTS on the 20-query set. — proof: `search-eval.ts` — covers AC-4.
+`test/asset-cache-audio.spec.ts`; `scripts/audio-library/seed.ts` and `search-eval.ts` in this repo.
+- [x] Seeded rows come back by text, category and duration, keyed by content hash. — proof: AC-3 test — covers AC-3.
+- [x] Hybrid search beats FTS on the 20-query set. — proof: `search-eval.ts` — covers AC-4.
 
 #### Phase 3: Agents search, import and loop the sounds
-**Status:** NOT STARTED
+**Status:** DONE locally. [MCP draft PR #103](https://github.com/ThreeNativeHQ/threenative-asset-mcp/pull/103).
 **Files:** `src/tools/audio.ts` (filters, result fields), `src/threenative/client.ts` (row by id, `.ogg`),
 `tests/audio-library-playback.test.ts`, `docs/audio.md`, `README.md`.
-- [ ] Packed MCP search and download work end to end. — proof: `npx vitest run tests/mcp-smoke.test.ts` — covers AC-5.
-- [ ] Browser and native decode and loop with no seam. — proof: `npx vitest run tests/audio-library-playback.test.ts`
+- [x] Packed MCP search and download work end to end. — proof: `npx vitest run tests/mcp-smoke.test.ts` — covers AC-5.
+- [x] Browser and native decode and loop with no seam. — proof: `npx vitest run tests/audio-library-playback.test.ts`
   — covers AC-6.

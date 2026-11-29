@@ -70,8 +70,8 @@ async function tallbeardUrl(): Promise<string> {
   const token = /name="csrf_token" value="([^"]+)"/.exec(await page.text())?.[1];
   if (!token) throw new Error("Tallbeard pack page did not return a download token.");
   const cookie = page.headers.getSetCookie().map((value) => value.split(";", 1)[0]).join("; ");
-  // itch.io upload 16957568 is the CC0 Chiptune bundle. The archive hash pins its license and files.
-  const response = await fetch(`${TALLBEARD}/file/16957568?source=view_game&as_props=1`, {
+  // The 2024 Q2 collection has loops that pass the full quality gate. The hash pins the grant and files.
+  const response = await fetch(`${TALLBEARD}/file/16957572?source=view_game&as_props=1`, {
     method: "POST",
     headers: { "X-Requested-With": "XMLHttpRequest", cookie },
     body: new URLSearchParams({ csrf_token: token }),
@@ -81,7 +81,7 @@ async function tallbeardUrl(): Promise<string> {
   return z.object({ url: z.url({ protocol: /^https$/ }) }).parse(await response.json()).url;
 }
 
-async function archive(paths: string[]) {
+export async function openAudioArchive(paths: string[]) {
   const readers = await Promise.all(paths.map(async (path) => new BlobReader(await openAsBlob(path))));
   const reader = new ZipReader(readers.length === 1 ? readers[0]! : new SplitDataReader(readers), {
     useWebWorkers: false, checkSignature: true,
@@ -122,12 +122,12 @@ const fsdMetadata = z.record(z.string().regex(/^\d+$/), z.object({
 
 const sources = {
   kenney: { title: "Kenney RPG Sounds", url: KENNEY, author: "Kenney Vleugels", loop: false },
-  tallbeard: { title: "Tallbeard Chiptune Music Loops", url: TALLBEARD, author: "Abstraction", loop: true },
+  tallbeard: { title: "Tallbeard Music Loops", url: TALLBEARD, author: "Abstraction", loop: true },
 };
 
 async function* packClips(dir: string, source: keyof typeof sources): AsyncGenerator<AudioInput> {
   const pack = sources[source];
-  const zip = await archive([join(dir, source + ".zip")]);
+  const zip = await openAudioArchive([join(dir, source === "tallbeard" ? "tallbeard-2024-q2.zip" : "kenney.zip")]);
   try {
     const licenseFile = [...zip.files.keys()].find((name) => /^_?license\.txt$/i.test(basename(name)));
     const license = licenseFile ? new TextDecoder().decode(await zip.read(licenseFile)) : "";
@@ -145,23 +145,26 @@ async function* packClips(dir: string, source: keyof typeof sources): AsyncGener
   }
 }
 
-export async function* sourceClips(root: string): AsyncGenerator<AudioInput> {
+export async function* sourceClips(root: string, packsOnly = false): AsyncGenerator<AudioInput> {
   const dir = join(root, "archives");
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await download(join(dir, "kenney.zip"), "3ae398ad63e293f9c450bda22d5d81c3af69c74df66fc1400f33c012c0bbc231",
     () => "https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip");
-  await download(join(dir, "tallbeard.zip"), "d8fe220755d452bc0ecd18581a956e587a021cd01da5ca090d5d84f6c11433c9", tallbeardUrl);
+  await download(join(dir, "tallbeard-2024-q2.zip"), "825b696477e62e3efeade024649c459b138144b06afc177148ed2b5553e518bd", tallbeardUrl);
   yield* packClips(dir, "kenney");
   yield* packClips(dir, "tallbeard");
+  if (packsOnly) return;
 
   const fsdPaths = Object.keys(FSD_ARCHIVES).map((file) => `FSD50K.${file}`);
-  for (const [file, checksum] of Object.entries(FSD_ARCHIVES)) {
+  const downloads = await Promise.allSettled(Object.entries(FSD_ARCHIVES).map(([file, checksum]) => {
     const name = `FSD50K.${file}`;
-    await download(join(dir, name), checksum, () => `${FSD}/files/${name}?download=1`);
-  }
-  const metadata = await archive([join(dir, "FSD50K.metadata.zip")]);
+    return download(join(dir, name), checksum, () => `${FSD}/files/${name}?download=1`);
+  }));
+  const failures = downloads.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+  if (failures.length) throw new AggregateError(failures, "FSD50K download failed.");
+  const metadata = await openAudioArchive([join(dir, "FSD50K.metadata.zip")]);
   try {
-    const truth = await archive([join(dir, "FSD50K.ground_truth.zip")]);
+    const truth = await openAudioArchive([join(dir, "FSD50K.ground_truth.zip")]);
     try {
       for (const split of ["dev", "eval"]) {
         const info = fsdMetadata.parse(JSON.parse(new TextDecoder().decode(
@@ -175,7 +178,7 @@ export async function* sourceClips(root: string): AsyncGenerator<AudioInput> {
           if (!match) throw new Error(`Invalid FSD50K ${split} label record.`);
           categories.set(match[1]!, (match[2] ?? match[3]!).split(",").map((label) => label.replaceAll("_", " ")));
         }
-        const clips = await archive(fsdPaths.filter((name) => name.startsWith(`FSD50K.${split}_audio.`)).map((name) => join(dir, name)));
+        const clips = await openAudioArchive(fsdPaths.filter((name) => name.startsWith(`FSD50K.${split}_audio.`)).map((name) => join(dir, name)));
         try {
           for (const [id, clip] of Object.entries(info)) {
             const file = `FSD50K.${split}_audio/${id}.wav`;

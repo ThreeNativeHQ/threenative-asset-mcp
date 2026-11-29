@@ -1,10 +1,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { SplitDataWriter, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { expect, it } from "vitest";
 
+import { openAudioArchive } from "../scripts/audio-library/sources.js";
 import { describeWithTools } from "./helpers/require-tool.js";
 
 const metadata = {
@@ -26,6 +29,37 @@ function command(script: string, ...args: string[]) {
   });
 }
 
+it("reads an FSD-style archive entry that crosses volume boundaries", async ({ onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), "audio-library-split-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const volumes: Uint8ArrayWriter[] = [];
+  async function* writers(): AsyncGenerator<Uint8ArrayWriter, boolean> {
+    for (let i = 0; i < 8; i++) {
+      const writer = new Uint8ArrayWriter();
+      volumes.push(writer);
+      yield writer;
+    }
+    return false;
+  }
+  const writer = new ZipWriter(new SplitDataWriter(writers(), 1_024), { useWebWorkers: false });
+  const source = randomBytes(2_560);
+  const name = "FSD50K.dev_audio/123.wav";
+  await writer.add(name, new Uint8ArrayReader(source), { level: 0 });
+  await writer.close();
+  const paths = await Promise.all(volumes.map(async (volume, i) => {
+    const path = join(root, i === volumes.length - 1 ? "audio.zip" : `audio.z0${i + 1}`);
+    await writeFile(path, await volume.getData());
+    return path;
+  }));
+  expect(paths.length).toBeGreaterThan(1);
+  const archive = await openAudioArchive(paths);
+  try {
+    expect(Buffer.from(await archive.read(name))).toEqual(source);
+  } finally {
+    await archive.close();
+  }
+});
+
 describeWithTools(["ffmpeg"], "audio library ingest", () => {
   it("keeps clean CC0 audio and logs each refusal", async ({ onTestFinished }) => {
     const { ingestAudio } = await import("../scripts/audio-library/ingest.js");
@@ -41,10 +75,13 @@ describeWithTools(["ffmpeg"], "audio library ingest", () => {
     make("clipped.wav", "aevalsrc=2*sin(2*PI*440*t):s=44100:d=0.5");
     make("dc.wav", "aevalsrc=0.1+0.2*sin(2*PI*440*t):s=44100:d=0.5");
     await writeFile(join(root, "playlist.wav"), "ffconcat version 1.0\nfile /dev/zero\n");
-    const clips = ["playlist.wav", "credited.wav", "silent.wav", "clipped.wav", "dc.wav", "clean.wav", "same.flac"].map(
+    const clips = ["playlist.wav", "credited.wav", "false-grant.wav", "silent.wav", "clipped.wav", "dc.wav", "clean.wav", "same.flac"].map(
       (file) => ({
         ...metadata, file,
-        license: file === "credited.wav" ? "https://creativecommons.org/licenses/by/4.0/" : metadata.license,
+        license: file === "credited.wav" ? "https://creativecommons.org/licenses/by/4.0/" : file === "false-grant.wav"
+          ? "https://creativecommons.org/licenses/cc0/1.0/" : file === "clean.wav"
+          ? `This asset bundle is licensed as Public Domain (CC-0 - ${metadata.license})\nAvailable for commercial and non-commercial use.`
+          : metadata.license,
         read: () => readFile(join(root, file)),
       }),
     );
@@ -55,6 +92,7 @@ describeWithTools(["ffmpeg"], "audio library ingest", () => {
     expect(result.rejected).toMatchObject([
       { file: "playlist.wav", reason: expect.stringMatching(/file signature/) },
       { file: "credited.wav", reason: expect.stringMatching(/cc-by/) },
+      { file: "false-grant.wav", reason: expect.stringMatching(/explicit CC0/) },
       { file: "silent.wav", reason: expect.stringMatching(/silence/) },
       { file: "clipped.wav", reason: expect.stringMatching(/headroom/) },
       { file: "dc.wav", reason: expect.stringMatching(/dc/) },

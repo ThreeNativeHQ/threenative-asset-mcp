@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, readFile, realpath, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
+import { z } from "zod";
+
 /** PRD-120. ThreeNative's own asset catalog on Cloudflare, in two tiers on one host.
  *
  * PRD-137: one search, the Worker's (`/api/assets/cache/search`). With no configuration it asks without a
@@ -24,7 +26,35 @@ const MAX_AUDIO_BYTES = 64 * 1024 * 1024;
 export type ThreeNativeType = "model" | "texture" | "audio";
 /** What a Studio cache download answers. A procedural row is a baked GLB or a legacy builder entry, so the
  * representation is the Worker's own word, never inferred from `origin`. */
-export type ThreeNativeFormat = "glb" | "procedural-json" | "wav" | "png";
+export type ThreeNativeFormat = "glb" | "procedural-json" | "wav" | "ogg" | "png";
+
+const libraryFacts = z.object({
+  category: z.array(z.string().min(1).max(128)).min(1).max(64),
+  durationSeconds: z.number().positive(),
+  channels: z.number().int().min(1).max(2),
+  loop: z.boolean(),
+  attribution: z.string().min(1).max(2048),
+  sourceUrl: z.url({ protocol: /^https$/u }).max(2048),
+  description: z.string().optional(),
+  byteSize: z.number().int().positive(),
+});
+type LibraryFacts = z.infer<typeof libraryFacts>;
+const publicAudio = libraryFacts.extend({
+  id: z.string(),
+  prompt: z.string().min(1),
+  tags: z.string(),
+  license: z.literal("cc0"),
+  author: z.string().min(1),
+  contentHash: z.string().regex(/^[0-9a-f]{64}$/u),
+  format: z.literal("ogg"),
+});
+
+interface AudioFilters {
+  category?: string | undefined;
+  minDurationSeconds?: number | undefined;
+  maxDurationSeconds?: number | undefined;
+}
+
 export interface ThreeNativeItem {
   id: string;
   prompt: string;
@@ -37,6 +67,7 @@ export interface ThreeNativeItem {
   /** `public`: a ThreeNative seed anyone may fetch; `studio`: the Studio cache, fetched with the token. */
   tier: "public" | "studio";
   slug?: string;
+  audio?: LibraryFacts;
   format?: ThreeNativeFormat;
   /** SHA-256 of the stored main file, when the server names it. */
   contentHash?: string;
@@ -91,7 +122,7 @@ interface StudioItem {
   memberCount?: number;
 }
 
-const FORMATS: readonly ThreeNativeFormat[] = ["glb", "procedural-json", "wav", "png"];
+const FORMATS: readonly ThreeNativeFormat[] = ["glb", "procedural-json", "wav", "ogg", "png"];
 const formatOf = (value: unknown): ThreeNativeFormat | undefined =>
   FORMATS.find((format) => format === value);
 
@@ -173,6 +204,22 @@ export class ThreeNativeCatalogClient {
     return item ? this.publicOf(item) : undefined;
   }
 
+  async publicAudioItem(id: string, signal: AbortSignal): Promise<ThreeNativeItem | undefined> {
+    if (!new RegExp(`^${UUID}$`, "u").test(id)) return undefined;
+    const reply = await this.fetch(new URL(`/api/assets/public/${id}/metadata`, PUBLIC_ASSETS_ORIGIN), {
+      redirect: "error", signal,
+    });
+    if (reply.status === 404 || reply.status === 405) return undefined;
+    if (!reply.ok) throw new ThreeNativeError(`The public audio lookup answered ${reply.status}.`);
+    const parsed = publicAudio.safeParse(await reply.json());
+    if (!parsed.success || parsed.data.id !== id) {
+      throw new ThreeNativeError("The Worker returned invalid audio metadata.");
+    }
+    const { id: rowId, author, license, prompt, tags, contentHash, format, ...audio } = parsed.data;
+    return { id: rowId, author, license, prompt, tags, contentHash, format, audio,
+      type: "audio", origin: "custom", tier: "public", hasPreview: true };
+  }
+
   /** The one search (PRD-137): the Worker ranks, with the session token when the container injected one.
    * A refusal or an outage throws, so the caller sees it. `notice` says why shared assets were left out. */
   async search(
@@ -180,12 +227,16 @@ export class ThreeNativeCatalogClient {
     type: ThreeNativeType,
     limit: number,
     signal: AbortSignal,
+    audioFilters: AudioFilters = {},
   ): Promise<{ items: ThreeNativeItem[]; notice?: string }> {
     const gateway = this.gateway;
     const url = new URL("/api/assets/cache/search", gateway?.origin ?? PUBLIC_ASSETS_ORIGIN);
     url.searchParams.set("q", query);
     url.searchParams.set("type", type);
     url.searchParams.set("limit", String(Math.min(limit, 8)));
+    for (const [key, value] of Object.entries(audioFilters)) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
     const reply = await this.fetch(url, {
       headers: gateway ? { authorization: `Bearer ${gateway.token}` } : {},
       signal,
@@ -210,6 +261,7 @@ export class ThreeNativeCatalogClient {
       const listed = seeded ? catalog.find((entry) => entry.id === item.id) : undefined;
       const format = formatOf(item.format);
       const count = countOf(item.memberCount);
+      const audio = format === "ogg" ? libraryFacts.safeParse(item) : undefined;
       return {
         completeness: completenessOf(item.completeness),
         ...(count === undefined ? {} : { memberCount: count }),
@@ -224,6 +276,7 @@ export class ThreeNativeCatalogClient {
         tier: seeded ? "public" : "studio",
         type: item.type ?? "model",
         ...(format === undefined ? {} : { format }),
+        ...(audio?.success ? { audio: audio.data } : {}),
         ...(item.contentHash === undefined ? {} : { contentHash: item.contentHash }),
         ...(listed?.slug === undefined ? {} : { slug: listed.slug }),
       };
@@ -327,7 +380,7 @@ export class ThreeNativeCatalogClient {
     return this.cached.items;
   }
 
-  /** One sound from either tier into `<directory>/threenative/<id>.wav`; an existing file is kept. */
+  /** Put one sound under `<directory>/threenative/` and keep an existing file. */
   async downloadAudio(
     item: ThreeNativeItem,
     directory: string,
@@ -338,21 +391,24 @@ export class ThreeNativeCatalogClient {
     if (folder !== join(await realpath(directory), "threenative")) {
       throw new ThreeNativeError("The audio destination escapes the selected directory.");
     }
-    const fileName = `${item.id}.wav`;
+    const fileName = `${item.id}.${item.format === "ogg" ? "ogg" : "wav"}`;
     const path = join(folder, fileName);
     const existing = await lstat(path).catch(() => undefined);
     if (existing) {
       if (!existing.isFile() || existing.isSymbolicLink())
         throw new ThreeNativeError("The audio destination is not a safe regular file.");
+      if (existing.size > MAX_AUDIO_BYTES) throw new ThreeNativeError("The sound is too large.");
       const bytes = await readFile(path);
-      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const sha256 = verifiedAudioHash(item, bytes);
       return { alreadyExisted: true, fileName, path, sha256, sizeBytes: bytes.byteLength };
     }
     const url = new URL(this.fileUrl(item));
-    const reply = await this.fetch(url, { headers: this.authFor(url), redirect: "error" });
+    const reply = await this.fetch(url, {
+      headers: this.authFor(url), redirect: "error", signal: AbortSignal.timeout(60_000),
+    });
     if (!reply.ok) throw new ThreeNativeError(`The ThreeNative asset answered ${reply.status}.`);
-    const bytes = new Uint8Array(await reply.arrayBuffer());
-    if (bytes.byteLength > MAX_AUDIO_BYTES) throw new ThreeNativeError("The sound is too large.");
+    const bytes = await readAudio(reply);
+    const sha256 = verifiedAudioHash(item, bytes);
     const temporary = join(folder, `.${fileName}.${randomUUID()}.part`);
     try {
       const file = await open(temporary, "wx", 0o600);
@@ -366,7 +422,38 @@ export class ThreeNativeCatalogClient {
     } finally {
       await unlink(temporary).catch(() => undefined);
     }
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
     return { alreadyExisted: false, fileName, path, sha256, sizeBytes: bytes.byteLength };
   }
+}
+
+async function readAudio(reply: Response): Promise<Buffer> {
+  const body = reply.body;
+  if (!body) throw new ThreeNativeError("The sound has no body.");
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return Buffer.concat(chunks, size);
+      size += value.byteLength;
+      if (size > MAX_AUDIO_BYTES) throw new ThreeNativeError("The sound is too large.");
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+function verifiedAudioHash(item: ThreeNativeItem, bytes: Buffer): string {
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  if (item.format === "ogg") {
+    const packet = 27 + (bytes[26] ?? 0);
+    if (sha256 !== item.contentHash || bytes.toString("ascii", 0, 4) !== "OggS"
+      || bytes[packet] !== 1 || bytes.toString("ascii", packet + 1, packet + 7) !== "vorbis") {
+      throw new ThreeNativeError("The downloaded Vorbis file does not match the catalog.");
+    }
+  }
+  return sha256;
 }

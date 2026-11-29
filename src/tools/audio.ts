@@ -53,6 +53,11 @@ const AudioAssetSchema = z.object({
   sourcePageUrl: z.url().max(2_048),
   downloadUrl: z.url().max(2_048),
   fileName: z.string().max(255),
+  category: z.array(z.string()).optional(),
+  durationSeconds: z.number().positive().optional(),
+  channels: z.number().int().positive().optional(),
+  loop: z.boolean().optional(),
+  previewUrl: z.url().optional(),
   sizeBytes: z.number().int().nonnegative().optional(),
   directDownload: z.literal(true),
   redistributionAllowed: z.literal(false),
@@ -118,7 +123,12 @@ export const AudioSearchInputSchema = z.object({
   source: z.union([z.literal("all"), AudioSourceIdSchema]).default("all"),
   limit: z.number().int().min(1).max(100).default(24),
   cursor: z.string().regex(/^\d+$/).max(10).optional(),
-});
+  category: z.string().trim().min(1).max(128).optional(),
+  minDurationSeconds: z.number().nonnegative().optional(),
+  maxDurationSeconds: z.number().nonnegative().optional(),
+}).refine(({ minDurationSeconds, maxDurationSeconds }) =>
+  minDurationSeconds === undefined || maxDurationSeconds === undefined || minDurationSeconds <= maxDurationSeconds,
+);
 export const AudioSearchOutputSchema = z.object({
   items: z.array(AudioAssetSchema).max(100),
   nextCursor: z.string().max(10).optional(),
@@ -131,19 +141,26 @@ const THREENATIVE_AUDIO = /^threenative-([0-9a-f-]{36})$/u;
 function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNativeItem) {
   const url = threenative.fileUrl(item);
   const license = identifyLicense(item.license);
+  const audio = item.audio;
+  const kind = audio?.category.some((category) => /\bmusic\b/i.test(category)) ? "music" : "sfx";
   return {
     id: `threenative-${item.id}`,
     sourceId: "threenative" as const,
     name: item.prompt.slice(0, 500),
-    description: item.tier === "public" ? "ThreeNative seeded sound effect." : "A sound from your ThreeNative Studio cache, 0 credits.",
-    kind: "sfx" as const,
-    tags: item.tags.split(/\s+/u).filter(Boolean).slice(0, 50),
+    description: audio?.description?.slice(0, 2_000) ?? (item.tier === "public"
+      ? "ThreeNative seeded sound effect." : "A sound from your ThreeNative Studio cache, 0 credits."),
+    kind,
+    tags: item.tags.split(/\s+/u).filter(Boolean).slice(0, 50).map((tag) => tag.slice(0, 100)),
     license: item.license === "ThreeNative Studio asset cache" ? "unknown" : item.license,
     commercialUse: license === "unknown" ? "unknown" as const : ["cc0", "cc-by", "cc-by-sa", "mit", "ofl"].includes(license),
     attributionRequired: license === "unknown" ? "unknown" as const : license.startsWith("cc-by"),
-    sourcePageUrl: url,
+    sourcePageUrl: audio?.sourceUrl ?? url,
     downloadUrl: url,
-    fileName: `${item.id}.wav`,
+    fileName: `${item.id}.${item.format === "ogg" ? "ogg" : "wav"}`,
+    ...(audio && {
+      category: audio.category, durationSeconds: audio.durationSeconds, channels: audio.channels,
+      loop: audio.loop, previewUrl: url, sizeBytes: audio.byteSize, attributionText: audio.attribution.slice(0, 1_000),
+    }),
     directDownload: true as const,
     redistributionAllowed: false as const,
   };
@@ -156,22 +173,21 @@ export function createAudioSearchHandler(
   return async (rawInput: z.input<typeof AudioSearchInputSchema>) => {
     try {
       const input = AudioSearchInputSchema.parse(rawInput);
-      const wantsOwn =
-        threenative !== undefined &&
-        ["all", "threenative"].includes(input.source) &&
-        ["all", "sfx"].includes(input.kind);
+      const { category, minDurationSeconds, maxDurationSeconds } = input;
+      const filtered = category !== undefined || minDurationSeconds !== undefined || maxDurationSeconds !== undefined;
+      const wantsOwn = threenative !== undefined && ["all", "threenative"].includes(input.source) && input.kind !== "mixed";
       const own = wantsOwn
-        ? (await threenative.search(input.query ?? "", "audio", 8, AbortSignal.timeout(10_000)).then((found) => found.items, () => [])).map(
-            (item) => threenativeAudio(threenative, item),
-          )
+        ? (await threenative.search(input.query ?? "", "audio", 8, AbortSignal.timeout(10_000), {
+            category, minDurationSeconds, maxDurationSeconds,
+          }).then((found) => found.items, () => []))
+            .map((item) => threenativeAudio(threenative, item))
+            .filter((item) => input.kind === "all" || item.kind === input.kind)
         : [];
-      // ThreeNative's own sounds first: they cost nothing and need no unpacking.
-      const items = [
+      // Other catalogs have no duration or category data.
+      const items = filtered ? own : [
         ...own,
         ...client.searchAssets({
-          ...(input.query ? { query: input.query } : {}),
-          kind: input.kind,
-          source: input.source,
+          ...(input.query ? { query: input.query } : {}), kind: input.kind, source: input.source,
         }),
       ];
       const offset = Number(input.cursor ?? 0);
@@ -225,7 +241,8 @@ export function createAudioDownloadHandler(
       const own = THREENATIVE_AUDIO.exec(input.assetId);
       if (own && threenative) {
         const signal = AbortSignal.timeout(30_000);
-        const item = (await threenative.publicItem(own[1]!, signal)) ??
+        const item = (await threenative.publicAudioItem(own[1]!, signal)) ??
+          (await threenative.publicItem(own[1]!, signal)) ??
           (await threenative.studioItem(own[1]!, "custom", signal)) ?? {
           author: "ThreeNative Studio",
           hasPreview: false,
@@ -240,9 +257,12 @@ export function createAudioDownloadHandler(
         const license = identifyLicense(item.license);
         checkLicense(license, allowNonCommercial);
         const saved = await threenative.downloadAudio(item, project ? await gameAssets(project) : client.directory);
+        const sourceUrl = item.audio?.sourceUrl ?? threenative.fileUrl(item);
+        const credit = `${item.prompt} by ${item.author}`;
+        const attribution = item.audio ? `${credit}. ${item.audio.attribution}` : credit;
         await recordProvenance(project ?? client.directory, [saved.path], {
-          license, source: "threenative", sourceUrl: threenative.fileUrl(item), author: item.author,
-          attribution: `${item.prompt} by ${item.author}`, allowNonCommercial,
+          license, source: "threenative", sourceUrl, author: item.author, attribution, allowNonCommercial,
+          ...(item.audio ? { licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/" } : {}),
         });
         return successResult(
           AudioDownloadOutputSchema.parse({
@@ -251,7 +271,8 @@ export function createAudioDownloadHandler(
             sourceId: "threenative",
             license: item.license === "ThreeNative Studio asset cache" ? "unknown" : item.license,
             attributionRequired: license === "unknown" ? "unknown" : license.startsWith("cc-by"),
-            sourcePageUrl: threenative.fileUrl(item),
+            sourcePageUrl: sourceUrl,
+            ...(item.audio ? { attributionText: attribution.slice(0, 1_000) } : {}),
           }),
         );
       }

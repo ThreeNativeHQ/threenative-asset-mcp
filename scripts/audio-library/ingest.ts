@@ -26,11 +26,15 @@ export type AudioInput = Omit<ManifestRow, "sha256" | "pcmSha256" | "sizeBytes" 
 };
 
 function validCc0(value: string): boolean {
-  // Accept a CC0 record or a CC0 heading in a pack license. A passing mention is insufficient.
-  const terms = value.split(/\r?\n/).map((line) => line.trim().replace(/^license\s*:?\s*/i, ""));
-  return identifyLicense(value) === "cc0" && terms.some((line) =>
-    /^this asset bundle is licensed as public domain \(cc-0 - https:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/\)$/i.test(line) ||
-    /^(?:https?:\/\/(?:www\.)?creativecommons\.org\/publicdomain\/zero\/1\.0\/?|(?:creative commons )?(?:cc[ -]?0|zero)(?: 1\.0(?: universal)?)?(?: \(public domain\))?)$/i.test(line));
+  // Read the grant line. A CC0 pack can mention commercial and non-commercial uses in its prose.
+  const grants = value.split(/\r?\n/u).map((line) => {
+    const text = line.trim().replace(/^license\s*:?\s*/iu, "");
+    return /^this asset bundle is licensed as public domain \(cc-0 - (https:\/\/creativecommons\.org\/publicdomain\/zero\/1\.0\/)\)$/iu.exec(text)?.[1] ?? text;
+  });
+  const cc0 = /^(?:https?:\/\/(?:www\.)?creativecommons\.org\/publicdomain\/zero\/1\.0\/?|(?:creative commons )?(?:cc[ -]?0|zero)(?: 1\.0(?: universal)?)?(?: \(public domain\))?|\(cc0\))$/iu;
+  const otherDeclarations = /^(?:https?:\/\/(?:www\.)?creativecommons\.org\/(?:licenses|publicdomain)\/\S+|(?:creative commons )?cc[ -]?by(?:[ -].+)?)$/iu;
+  const explicit = grants.filter((line) => cc0.test(line) || otherDeclarations.test(line));
+  return explicit.length > 0 && explicit.every((grant) => cc0.test(grant) && identifyLicense(grant) === "cc0");
 }
 
 async function atomicWrite(path: string, data: Uint8Array | string): Promise<void> {
@@ -57,7 +61,7 @@ export async function ingestAudio(
   const checkpoints = join(root, "checkpoints");
   for (const dir of [originals, objects, checkpoints]) await mkdir(dir, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(root, ".ingest-"));
-  const inspector = new AudioInspector({ audioDir: scratch, inspectRoots: [originals, scratch] });
+  const inspector = new AudioInspector({ audioDir: scratch, inspectRoots: [originals, scratch], spectrograms: false });
   const seenPcm = new Set<string>();
   const seenObjects = new Set<string>();
   const accepted: ManifestRow[] = [];
@@ -161,9 +165,13 @@ export async function ingestAudio(
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    if (process.argv[2] !== "--all") throw new Error("Usage: ingest.ts --all");
+    const command = process.argv[2];
+    if (command !== "--all" && command !== "--packs") throw new Error("Usage: ingest.ts --all|--packs");
     const { sourceClips } = await import("./sources.js");
-    await ingestAudio(AUDIO_LIBRARY_DIR, sourceClips(AUDIO_LIBRARY_DIR), { progress: console.log });
+    const packsOnly = command === "--packs";
+    const output = packsOnly ? join(AUDIO_LIBRARY_DIR, "pack-ingest") : AUDIO_LIBRARY_DIR;
+    const result = await ingestAudio(output, sourceClips(AUDIO_LIBRARY_DIR, packsOnly), { progress: console.log });
+    console.log(`Accepted ${result.accepted.length} clips. Refused ${result.rejected.length} clips.`);
   } catch (error) {
     console.error(error);
     process.exitCode = 1;

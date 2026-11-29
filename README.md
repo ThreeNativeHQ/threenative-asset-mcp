@@ -136,7 +136,7 @@ changing its configuration.
 | Polyfork | `polyfork_search_models`, `polyfork_get_model`, `polyfork_list_files` |
 | Sketchfab | `sketchfab_search_models`, `sketchfab_get_model`, `sketchfab_get_downloads` |
 | Blendkit | `blendkit_status`, `blendkit_import_asset` |
-| Audio | `audio_search_assets`, `audio_download_asset`, `audio_inspect_asset`, `audio_generate_sound` |
+| [Audio](docs/audio.md) | `audio_search_assets` (category and duration filters), `audio_download_asset` (CC0 Vorbis with credits), `audio_inspect_asset`, `audio_generate_sound` |
 | itch.io bundles | `itch_list_downloads`, `asset_list_bundle_entries`, `asset_download_bundle_animation` |
 | Unreal | `asset_import_unreal` |
 | Unity | `unity_list_packages`, `asset_import_unity` |
