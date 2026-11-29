@@ -4,11 +4,12 @@ import { join } from "node:path";
 
 /** PRD-120. ThreeNative's own asset catalog on Cloudflare, in two tiers on one host.
  *
- * With no configuration it reads the public tier: one static manifest of ThreeNative-seeded assets
- * (`/api/assets/public/catalog.json`), cached here for ten minutes and revalidated by ETag, ranked
- * locally, and files fetched with no token. Inside a ThreeNative Studio container, which injects
- * `GATEWAY_URL` and a short-lived `GATEWAY_TOKEN` itself, it searches the Studio cache instead: the public
- * seeds plus the account's shared pool and its own private models, sounds and procedural builders. */
+ * PRD-137: one search, the Worker's (`/api/assets/cache/search`). With no configuration it asks without a
+ * token and gets ThreeNative's public seeds only. Inside a ThreeNative Studio container, which injects
+ * `GATEWAY_URL` and a short-lived `GATEWAY_TOKEN` itself, the token widens it to the account's shared pool
+ * and its own private models, sounds and procedural builders. A reply scoped `public` says why. Public
+ * files are fetched with no token; the static manifest (`/api/assets/public/catalog.json`) is only a list,
+ * cached here for ten minutes and revalidated by ETag, for `publicItem` and a seed's license. */
 
 export const PUBLIC_ASSETS_ORIGIN = "https://gateway.threenative.com";
 const CATALOG_TTL_MS = 10 * 60_000;
@@ -106,8 +107,6 @@ function header(reply: Response, name: string): string | undefined {
 
 export class ThreeNativeError extends Error {}
 
-const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-
 export class ThreeNativeCatalogClient {
   private readonly fetch: typeof globalThis.fetch;
   private readonly env: NodeJS.ProcessEnv;
@@ -157,24 +156,6 @@ export class ThreeNativeCatalogClient {
       : `${PUBLIC_ASSETS_ORIGIN}/api/assets/public/${item.id}`;
   }
 
-  async search(query: string, type: ThreeNativeType, limit: number, signal: AbortSignal) {
-    const gateway = this.gateway;
-    if (gateway) {
-      const studio = await this.studioSearch(gateway, query, type, limit, signal);
-      if (studio) return studio;
-    }
-    const wanted = words(query);
-    const scored = (await this.catalog(signal))
-      .filter((item) => item.type === type)
-      .map((item) => {
-        const haystack = new Set(words(`${item.slug} ${item.prompt} ${item.tags}`));
-        return { item, score: wanted.filter((word) => haystack.has(word)).length };
-      })
-      .filter((entry) => wanted.length === 0 || entry.score > 0)
-      .sort((a, b) => b.score - a.score || a.item.slug.localeCompare(b.item.slug));
-    return scored.slice(0, limit).map(({ item }) => this.publicOf(item));
-  }
-
   private publicOf(item: CatalogItem): ThreeNativeItem {
     const { completeness, memberCount, ...rest } = item;
     const count = countOf(memberCount);
@@ -192,31 +173,39 @@ export class ThreeNativeCatalogClient {
     return item ? this.publicOf(item) : undefined;
   }
 
-  /** The Studio cache search, or `undefined` when it refuses (a trial, an expired token): then the
-   * public tier answers instead. */
-  private async studioSearch(
-    gateway: { origin: string; token: string },
+  /** The one search (PRD-137): the Worker ranks, with the session token when the container injected one.
+   * A refusal or an outage throws, so the caller sees it. `notice` says why shared assets were left out. */
+  async search(
     query: string,
     type: ThreeNativeType,
     limit: number,
     signal: AbortSignal,
-  ): Promise<ThreeNativeItem[] | undefined> {
-    const url = new URL("/api/assets/cache/search", gateway.origin);
+  ): Promise<{ items: ThreeNativeItem[]; notice?: string }> {
+    const gateway = this.gateway;
+    const url = new URL("/api/assets/cache/search", gateway?.origin ?? PUBLIC_ASSETS_ORIGIN);
     url.searchParams.set("q", query);
     url.searchParams.set("type", type);
     url.searchParams.set("limit", String(Math.min(limit, 8)));
     const reply = await this.fetch(url, {
-      headers: { authorization: `Bearer ${gateway.token}` },
+      headers: gateway ? { authorization: `Bearer ${gateway.token}` } : {},
       signal,
-    }).catch(() => undefined);
-    if (!reply?.ok) return undefined;
-    const { items = [] } = (await reply.json()) as { items?: StudioItem[] };
+    });
+    if (!reply.ok) {
+      const error = new ThreeNativeError(`The ThreeNative asset search answered ${reply.status}.`);
+      // The federation reports `rate-limited` with Retry-After for a code that names it.
+      if (reply.status === 429)
+        Object.assign(error, { code: "THREENATIVE_RATE_LIMITED", retryAfter: reply.headers.get("retry-after") ?? "60" });
+      throw error;
+    }
+    const { items = [], scope } = (await reply.json()) as { items?: StudioItem[]; scope?: string };
+    const why = gateway ? "this account has no asset-cache plan" : "no Studio session token (GATEWAY_TOKEN)";
+    const notice = `Shared assets unavailable: ${why}. Only ThreeNative public assets were searched.`;
     // A seed's license and author are the server's facts: the Studio row's own, else the public catalog's.
     // A Worker that names neither leaves them unknown rather than assumed CC0.
     const catalog = items.some((item) => item.provider === "threenative" && item.license === undefined)
       ? await this.catalog(signal)
       : [];
-    return items.map((item): ThreeNativeItem => {
+    const found = items.map((item): ThreeNativeItem => {
       const seeded = item.provider === "threenative";
       const listed = seeded ? catalog.find((entry) => entry.id === item.id) : undefined;
       const format = formatOf(item.format);
@@ -239,6 +228,7 @@ export class ThreeNativeCatalogClient {
         ...(listed?.slug === undefined ? {} : { slug: listed.slug }),
       };
     });
+    return { items: found, ...(scope === "public" ? { notice } : {}) };
   }
 
   /** One Studio cache row's facts from `HEAD /api/assets/cache/<id>`: its representation, prompt, license,
