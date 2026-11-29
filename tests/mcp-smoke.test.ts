@@ -1013,7 +1013,7 @@ describe("3dassets provider in the packed MCP", () => {
     const downloadDir = await mkdtemp(join(tmpdir(), "3dassets-smoke-"));
     temporaryDirectories.push(downloadDir);
     const { child } = await startInitializedServer({ ...packed, environment: { ASSET_DOWNLOAD_DIR: downloadDir } });
-    const search = (await callTool(child, 2, "asset_search", { query: "crate", providers: ["3dassets"] })) as {
+    const search = (await callTool(child, 2, "asset_search", { query: "crate" })) as {
       result: { structuredContent: { results: Array<{ provider: string; assetId: string; sourceUrl: string; license: unknown }> } };
     };
     const asset = search.result.structuredContent.results.find(({ provider }) => provider === "3dassets");
