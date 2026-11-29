@@ -1,3 +1,5 @@
+import { ITCH_PACKS } from "../itch/catalog.js";
+import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import { BundleAssetClient, BundleAssetError } from "../bundle/client.js";
@@ -97,6 +99,8 @@ export function createBundleListEntriesHandler(client: BundleAssetClient) {
 }
 
 export const BundleDownloadEntryInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  allowNonCommercial: z.boolean().optional(),
   packId: PackIdSchema,
   uploadId: UploadIdSchema,
   entryPath: EntryPathSchema,
@@ -122,7 +126,10 @@ export function createBundleDownloadEntryHandler(client: BundleAssetClient) {
   return async (raw: z.input<typeof BundleDownloadEntryInputSchema>) => {
     try {
       const input = BundleDownloadEntryInputSchema.parse(raw);
-      const result = await client.downloadEntry(input);
+      const root = await gameRoot(input.projectRoot);
+      const storage = root ? client.forDirectory(await gameAssets(root)) : client;
+      const result = await storage.downloadEntry(input);
+      await recordBundleLicense(root ?? storage.directory, input, result.path);
       return success(
         BundleDownloadEntryOutputSchema.parse({
           packId: input.packId,
@@ -189,6 +196,8 @@ export function createBundleListAnimationsHandler(client: BundleAssetClient) {
 }
 
 export const BundleDownloadAnimationInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  allowNonCommercial: z.boolean().optional(),
   packId: PackIdSchema,
   uploadId: UploadIdSchema,
   entryPath: EntryPathSchema.optional(),
@@ -215,12 +224,15 @@ export function createBundleDownloadAnimationHandler(client: BundleAssetClient) 
   return async (raw: z.input<typeof BundleDownloadAnimationInputSchema>) => {
     try {
       const input = BundleDownloadAnimationInputSchema.parse(raw);
-      const result = await client.downloadAnimation({
+      const root = await gameRoot(input.projectRoot);
+      const storage = root ? client.forDirectory(await gameAssets(root)) : client;
+      const result = await storage.downloadAnimation({
         packId: input.packId,
         uploadId: input.uploadId,
         animationName: input.animationName,
         ...(input.entryPath ? { entryPath: input.entryPath } : {}),
       });
+      await recordBundleLicense(root ?? storage.directory, input, result.path);
       return success(
         BundleDownloadAnimationOutputSchema.parse({
           packId: input.packId,
@@ -234,4 +246,15 @@ export function createBundleDownloadAnimationHandler(client: BundleAssetClient) 
       return errorResult(error);
     }
   };
+}
+
+async function recordBundleLicense(
+  root: string, input: z.output<typeof BundleDownloadEntryInputSchema | typeof BundleDownloadAnimationInputSchema>, path: string,
+) {
+  const pack = ITCH_PACKS.find((item) => item.id === input.packId);
+  await recordProvenance(root, [path], {
+    license: "cc0", source: "itch", sourceUrl: pack?.pageUrl, author: pack?.sourceId,
+    attribution: pack ? `${pack.name} by ${pack.sourceId}` : undefined,
+    allowNonCommercial: input.allowNonCommercial,
+  });
 }

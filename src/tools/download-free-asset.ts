@@ -1,3 +1,8 @@
+import { dirname } from "node:path";
+import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
+import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { normalizeListing } from "../fab/normalize.js";
+import type { AssetLookupClient } from "./get-asset.js";
 import { z } from "zod";
 
 import {
@@ -8,6 +13,8 @@ import {
 import { parseListingId } from "./get-asset.js";
 
 export const DownloadFreeAssetInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  allowNonCommercial: z.boolean().optional(),
   listingIdOrUrl: z.string().trim().min(1).max(500),
   format: z.enum([
     "blender",
@@ -48,10 +55,11 @@ export type DownloadFreeAssetOutput = z.output<
   typeof DownloadFreeAssetOutputSchema
 >;
 
-export interface FreeAssetDownloadClient {
+export interface FreeAssetDownloadClient extends AssetLookupClient {
   downloadFreeAsset(request: {
     listingId: string;
     format: FabDownloadFormat;
+    downloadDir?: string;
   }): Promise<FabDownloadResult>;
 }
 
@@ -64,19 +72,36 @@ export function createDownloadFreeAssetHandler(
     try {
       const input = DownloadFreeAssetInputSchema.parse(rawInput);
       const listingId = parseListingId(input.listingIdOrUrl);
+      const details = await client.getListing(listingId, "USD");
+      const listing = normalizeListing(details.payload, "USD", details.transport);
+      const freeLicenses = listing.licenses.filter((entry) => entry.isFree);
+      const license = identifyLicense(...(freeLicenses.length ? freeLicenses : listing.licenses)
+        .flatMap((entry) => [entry.slug, entry.name]));
+      checkLicense(license, input.allowNonCommercial);
+      const root = await gameRoot(input.projectRoot);
       const output = DownloadFreeAssetOutputSchema.parse(
         await client.downloadFreeAsset({
           listingId,
           format: input.format,
+          ...(root ? { downloadDir: await gameAssets(root) } : {}),
         }),
       );
+      await recordProvenance(root ?? dirname(output.path), [output.path], {
+        license,
+        source: "fab",
+        sourceUrl: `https://www.fab.com/listings/${listingId}`,
+        author: listing.publisher?.name,
+        attribution: listing.publisher ? `${listing.title} by ${listing.publisher.name}` : undefined,
+        origin: "marketplace",
+        allowNonCommercial: input.allowNonCommercial,
+      });
       return {
         content: [{ type: "text" as const, text: JSON.stringify(output) }],
         structuredContent: output,
       };
     } catch (error) {
       const safe =
-        error instanceof FabClientError
+        error instanceof FabClientError || error instanceof AssetLicenseError
           ? {
               code: error.code,
               message: error.message,

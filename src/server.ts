@@ -308,6 +308,8 @@ export function createAssetServer(clients: Partial<AssetServerClients> = {}): Mc
   const server = new McpServer({
     name: "threenative-asset-mcp",
     version: packageVersion(),
+  }, {
+    instructions: "Reuse the game's own files first. Then search free CC0 catalogs, then the ThreeNative cache. Try a sculpt or procedural bake next. Use a paid producer only after those options: texture_project_paint spends OpenRouter credits and audio_generate_sound spends ElevenLabs credits.",
   });
   applyStudioProfileFilter(
     server,
@@ -486,7 +488,7 @@ export function createAssetServer(clients: Partial<AssetServerClients> = {}): Mc
     {
       title: "Retarget selected donor clips onto a prepared target",
       description:
-        "Fetch the selected pinned release donors, retarget their clips onto a prepared target skeleton with a world-space rest correction, preserve the target's mesh/materials/UVs and (by default) its existing clips, and publish a game minimal GLB. Root motion requires the matching _RM donor.",
+        "Load a user-supplied local donor GLB or fetch the selected pinned release donors, retarget their clips onto a prepared target skeleton with a world-space rest correction, preserve the target's mesh/materials/UVs and (by default) its existing clips, and publish a game minimal GLB. For a pinned clip, root motion requires the matching _RM donor.",
       inputSchema: AssetRetargetAnimationsInputSchema,
       outputSchema: AssetRetargetAnimationsOutputSchema,
       annotations: {
@@ -977,17 +979,17 @@ export function createAssetServer(clients: Partial<AssetServerClients> = {}): Mc
     {
       title: "Get Sketchfab download URLs",
       description:
-        "Get temporary download URLs for a downloadable Sketchfab model using the user's SKETCHFAB_API_TOKEN. This does not store credentials or download files.",
+        "Use the user’s SKETCHFAB_API_TOKEN to get temporary Sketchfab download URLs, or provide projectRoot to save one archive with its licence and credit.",
       inputSchema: SketchfabGetDownloadsInputSchema,
       outputSchema: SketchfabGetDownloadsOutputSchema,
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: false,
         openWorldHint: true,
       },
     },
-    createSketchfabGetDownloadsHandler(sketchfab),
+    createSketchfabGetDownloadsHandler(sketchfab, directDownloader),
   );
 
   server.registerTool(

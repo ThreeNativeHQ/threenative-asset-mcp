@@ -164,7 +164,12 @@ Recommended flow: `asset_search_sources` → the returned search tool → the re
 download tool with `acceptLicense: true`. All discovery tools are read-only. Download tools write only inside
 their own directories, and never purchase, sign in or overwrite. Full list: [docs/tools.md](docs/tools.md).
 
-`audio_generate_sound` spends **your own** ElevenLabs credits. Nothing else costs money.
+`audio_generate_sound` spends **your own** ElevenLabs credits. `texture_project_paint` spends your OpenRouter credits when it buys painted views or runs the optional vision check. Start with files already in the game, then free CC0 catalogs, the ThreeNative cache, and a sculpt or procedural bake. Use paid producers last.
+
+Pass `projectRoot` to acquisition tools to save files under the game's `assets/`, with a `.license.json` beside each file and a credit in the game's `CREDITS.md`. A launch from a ThreeNative game directory uses that directory automatically. For Sketchfab, `projectRoot` selects the archive-saving mode. For Unity and Unreal, supply an `outputDir` within the project. For local imports and direct URLs, provide the item-specific licence as `license: { name, url?, author?, attribution?, sourceUrl? }` when known. NC, ND and editorial assets require `allowNonCommercial: true`, which is recorded in the sidecar and credit.
+
+For a user-owned animation in a local GLB, pass a clip such as `{ id: "Wave", variant: "in_place", donorPath: "/path/to/mixamo.glb", donorAnimation: "Take 001" }` to `asset_retarget_animations`. Omit `donorAnimation` when the GLB contains one animation. The donor needs the skeleton and animation channels. Mixamo-style `mixamorig:` bone names are mapped automatically.
+
 
 ## Unreal / Fab import
 

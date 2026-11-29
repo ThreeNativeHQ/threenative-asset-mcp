@@ -7,15 +7,16 @@ export const LicenseSchema = z.enum([
 export type AssetLicense = z.infer<typeof LicenseSchema>;
 
 export function identifyLicense(...evidence: (string | undefined)[]): AssetLicense {
-  for (const value of evidence) {
-    if (!value) continue;
-    const compact = value.toLowerCase().replace(/[^a-z0-9]/g, "");
-    if (/editorial/.test(compact)) return "editorial";
-    if (/bync|noncommercial|attributionnc/.test(compact)) return "cc-by-nc";
-    if (/bynd|noderiv|attributionnd/.test(compact)) return "cc-by-nd";
+  const tags = evidence.flatMap((value) => value
+    ? [value.toLowerCase().replace(/[^a-z0-9]/g, "")]
+    : []);
+  if (tags.some((tag) => /editorial/.test(tag))) return "editorial";
+  if (tags.some((tag) => /bync|noncommercial|attributionnc/.test(tag))) return "cc-by-nc";
+  if (tags.some((tag) => /bynd|noderiv|attributionnd/.test(tag))) return "cc-by-nd";
+  for (const compact of tags) {
     if (/cc0|publicdomainzero/.test(compact)) return "cc0";
-    if (/^(cc)?bysa|attributionsharealike/.test(compact)) return "cc-by-sa";
-    if (/^(cc)?by(?:\d+)?$|^creativecommonsattribution|^ccattribution/.test(compact)) return "cc-by";
+    if (/^(cc)?bysa|creativecommonsorglicensesbysa|attributionsharealike/.test(compact)) return "cc-by-sa";
+    if (/^(cc)?by(?:\d+)?$|^creativecommonsorglicensesby|^creativecommonsattribution|^ccattribution/.test(compact)) return "cc-by";
     if (/^mit(?:license)?$/.test(compact)) return "mit";
     if (/^(sil)?ofl$|openfontlicense/.test(compact)) return "ofl";
     if (/aigenerated/.test(compact)) return "ai-generated";

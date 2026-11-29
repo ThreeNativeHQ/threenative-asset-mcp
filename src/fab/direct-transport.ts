@@ -34,6 +34,7 @@ export type FabDownloadFormat =
 export interface FabDownloadRequest {
   listingId: string;
   format: FabDownloadFormat;
+  downloadDir?: string;
 }
 
 export interface FabDownloadResult {

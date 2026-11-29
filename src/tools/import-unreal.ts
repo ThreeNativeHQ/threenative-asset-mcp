@@ -1,3 +1,5 @@
+import { AssetLicenseError, checkLicense, identifyLicense, restrictedLicense } from "../discovery/license.js";
+import { gameRoot, LicenseEvidenceSchema, localProvenance, ProjectRootSchema, ProvenanceError, type Provenance, requireGameOutput } from "../discovery/provenance.js";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,7 +9,7 @@ import { z } from "zod";
 import { FabClient } from "../fab/client.js";
 import { FabCli, FabCliError, type FabFormats, type FabUnityFormat, preferredPlatform } from "../fab/fabcli.js";
 import { decoderRoute, oldestEngine } from "../fab/routes.js";
-import { classifyLicenses, type LicenseDecision } from "../fab/license.js";
+import { classifyLicenses, normalizeLicenseSlug, type LicenseDecision } from "../fab/license.js";
 import { normalizeListing } from "../fab/normalize.js";
 import { ImportError, type ImportReport, importUnrealDirectory } from "../unreal/importer.js";
 import type { ResolveMaterialRequest } from "../unreal/materials.js";
@@ -260,6 +262,9 @@ const MaxTextureSizeSchema = z.coerce
   );
 
 export const AssetImportUnrealInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  license: LicenseEvidenceSchema,
+  allowNonCommercial: z.boolean().optional(),
   sourceDir: z
     .string()
     .trim()
@@ -272,6 +277,8 @@ export const AssetImportUnrealInputSchema = z.object({
 });
 
 export const FabImportAssetInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  allowNonCommercial: z.boolean().optional(),
   listingIdOrUrl: z.string().trim().min(1).max(500),
   outputDir: OutputDirSchema,
   packages: PackagesSchema,
@@ -463,7 +470,7 @@ export function summarize(report: ImportReport, outputDir: string): ImportSummar
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof ImportError || error instanceof ToolchainError || error instanceof FabCliError
+    error instanceof AssetLicenseError || error instanceof ProvenanceError || error instanceof ImportError || error instanceof ToolchainError || error instanceof FabCliError
       ? { code: error.code, message: error.message, retryable: error.retryable }
       : error instanceof UnityImportError
         ? { code: error.code, message: error.message, retryable: error.retryable }
@@ -522,6 +529,7 @@ async function readPublishedLicenses(listingId: string): Promise<readonly string
 export async function requirePermittedLicense(
   listingId: string,
   read: (listingId: string) => Promise<readonly string[]>,
+  allowNonCommercial?: boolean,
 ): Promise<LicenseDecision> {
   let slugs: readonly string[];
   try {
@@ -534,6 +542,11 @@ export async function requirePermittedLicense(
     );
   }
   const decision = classifyLicenses(slugs);
+  const license = identifyLicense(...slugs.filter((slug) => !/ueonly|unrealengineonly|uenoncommercial|legacy/.test(normalizeLicenseSlug(slug))));
+  if (restrictedLicense(license)) {
+    checkLicense(license, allowNonCommercial);
+    return { ...decision, verdict: "allowed", allowed: [license], reason: `Caller acknowledged the ${license} restriction.` };
+  }
   if (decision.verdict === "allowed") return decision;
   throw new FabCliError(
     decision.verdict === "rejected"
@@ -549,7 +562,12 @@ export function createAssetImportUnrealHandler(dependencies: ImportUnrealDepende
     try {
       const input = AssetImportUnrealInputSchema.parse(rawInput);
       const outputDir = resolve(input.outputDir);
+      const provenance = await localProvenance(resolve(input.sourceDir), "unreal", input.allowNonCommercial, input.license);
+      const projectRoot = await gameRoot(input.projectRoot);
+      if (projectRoot) await requireGameOutput(projectRoot, outputDir);
       const report = await runImport({
+        provenance,
+        projectRoot,
         sourceDir: resolve(input.sourceDir),
         outputDir,
         maxTextureSize: input.maxTextureSize,
@@ -652,7 +670,18 @@ export function createFabImportAssetHandler(dependencies: ImportUnrealDependenci
       const license = await requirePermittedLicense(
         listingId,
         dependencies.readLicenses ?? readPublishedLicenses,
+        input.allowNonCommercial,
       );
+      const projectRoot = await gameRoot(input.projectRoot);
+      const outputDir = resolve(input.outputDir);
+      if (projectRoot) await requireGameOutput(projectRoot, outputDir);
+      const provenance: Provenance = {
+        license: identifyLicense(...(license.allowed.length ? license.allowed : license.slugs)),
+        source: "fab",
+        sourceUrl: `https://www.fab.com/listings/${listingId}`,
+        origin: "marketplace",
+        allowNonCommercial: input.allowNonCommercial,
+      };
       log(`Licence check: ${license.reason}`);
       const fabCli =
         dependencies.fabCli ?? new FabCli({ environment, log });
@@ -672,6 +701,8 @@ export function createFabImportAssetHandler(dependencies: ImportUnrealDependenci
           maxTextureSize: input.maxTextureSize,
           downloadRoot: fabDownloadRoot(environment),
           license,
+          provenance,
+          projectRoot,
           runImport: dependencies.importUnity ?? importUnityPackage,
           environment,
           log,
@@ -756,8 +787,9 @@ export function createFabImportAssetHandler(dependencies: ImportUnrealDependenci
         log(`Reusing the already-downloaded ${selected.artifactId} pack.`);
       }
 
-      const outputDir = resolve(input.outputDir);
       const report = await runImport({
+        provenance,
+        projectRoot,
         sourceDir: stagingDir,
         outputDir,
         listingId,

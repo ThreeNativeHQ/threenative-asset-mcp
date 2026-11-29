@@ -335,6 +335,9 @@ export class ThreeNativeCatalogClient {
     if (!new RegExp(`^${UUID}$`, "u").test(item.id)) throw new ThreeNativeError("Invalid asset id.");
     await mkdir(join(directory, "threenative"), { recursive: true, mode: 0o700 });
     const folder = await realpath(join(directory, "threenative"));
+    if (folder !== join(await realpath(directory), "threenative")) {
+      throw new ThreeNativeError("The audio destination escapes the selected directory.");
+    }
     const fileName = `${item.id}.wav`;
     const path = join(folder, fileName);
     const existing = await lstat(path).catch(() => undefined);

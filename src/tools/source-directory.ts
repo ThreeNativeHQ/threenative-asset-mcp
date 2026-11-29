@@ -1,3 +1,4 @@
+import { LicenseSchema } from "../discovery/license.js";
 import { z } from "zod";
 
 const CategorySchema = z.enum([
@@ -31,14 +32,7 @@ const DownloadSupportSchema = z.enum([
   "package-manager",
   "git",
 ]);
-const LicenseTagSchema = z.enum([
-  "cc0",
-  "cc-by",
-  "mit",
-  "open-source",
-  "per-asset",
-  "marketplace",
-]);
+const LicenseTagSchema = z.enum([...LicenseSchema.options, "open-source", "per-asset", "marketplace"]);
 
 const SourceSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/).max(100),
@@ -50,6 +44,7 @@ const SourceSchema = z.object({
   licenseTags: z.array(LicenseTagSchema).min(1).max(6),
   attribution: z.string().max(1_000),
   access: AccessSchema,
+  cost: z.enum(["free", "credits"]),
   downloadSupport: DownloadSupportSchema,
   agentReady: z.boolean().describe(
     "True only when an agent can complete the download through this MCP without browser, login, checkout, or paywall interaction.",
@@ -66,10 +61,11 @@ const SourceSchema = z.object({
 });
 
 export type AssetSource = z.infer<typeof SourceSchema>;
-type AssetSourceInput = Omit<AssetSource, "agentReady">;
+type AssetSourceInput = Omit<AssetSource, "agentReady" | "cost"> & Partial<Pick<AssetSource, "cost">>;
 
 const source = (value: AssetSourceInput): AssetSource =>
   SourceSchema.parse({
+    cost: "free",
     ...value,
     agentReady: Boolean(
       value.downloadTool &&
@@ -78,7 +74,7 @@ const source = (value: AssetSourceInput): AssetSource =>
     ),
   });
 
-export const ASSET_SOURCES: readonly AssetSource[] = [
+const sources: readonly AssetSource[] = [
   source({
     id: "fab",
     name: "Fab",
@@ -587,7 +583,40 @@ export const ASSET_SOURCES: readonly AssetSource[] = [
     downloadSupport: "git",
     installCommand: "git clone https://github.com/madjin/awesome-cc0.git",
   }),
-] as const;
+  source({
+    id: "openrouter-texture-paint",
+    name: "OpenRouter texture paint",
+    categories: ["texture"],
+    bestFor: "Paint a blockout when existing assets, sculpting and procedural bakes cannot meet the need",
+    browseUrls: ["https://openrouter.ai/"],
+    licenseSummary: "Generated artwork. Check the selected model's terms.",
+    licenseTags: ["ai-generated"],
+    attribution: "Model-specific",
+    access: "mcp-api",
+    downloadSupport: "mcp-managed",
+    downloadTool: "texture_project_paint",
+    cost: "credits",
+  }),
+  source({
+    id: "elevenlabs-sound-generation",
+    name: "ElevenLabs sound generation",
+    categories: ["sfx"],
+    bestFor: "Generate a sound that could not be sourced from the free catalog",
+    browseUrls: ["https://elevenlabs.io/"],
+    licenseSummary: "Generated audio. Check the account plan's terms.",
+    licenseTags: ["ai-generated"],
+    attribution: "Plan-specific",
+    access: "mcp-api",
+    downloadSupport: "mcp-managed",
+    downloadTool: "audio_generate_sound",
+    cost: "credits",
+  }),
+];
+
+export const ASSET_SOURCES = [...sources].sort((a, b) =>
+  Number(a.cost === "credits") - Number(b.cost === "credits") ||
+  Number(b.licenseTags.includes("cc0")) - Number(a.licenseTags.includes("cc0")),
+);
 
 function successResult<T extends Record<string, unknown>>(output: T) {
   return {

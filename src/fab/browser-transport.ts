@@ -572,7 +572,7 @@ export class BrowserFabTransport implements FabTransport {
     request: FabDownloadRequest,
   ): Promise<FabDownloadResult> {
     return storeDownload({
-      downloadDir: this.downloadDir,
+      downloadDir: request.downloadDir ?? this.downloadDir,
       listingId: request.listingId,
       format: request.format,
       fileName: download.suggestedFilename(),

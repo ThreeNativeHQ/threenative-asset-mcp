@@ -828,7 +828,7 @@ export class FabClient {
           fetchJson: (url) => this.directJson(url),
           downloader: (url, destinationPath) =>
             this.downloadFromDistribution(url, destinationPath),
-          downloadDir: this.apiDownload.downloadDir,
+          downloadDir: request.downloadDir ?? this.apiDownload.downloadDir,
           maxBytes: this.apiDownload.maxBytes,
           logger: this.logger,
         });

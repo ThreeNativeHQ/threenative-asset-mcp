@@ -111,19 +111,20 @@ export class ItchAssetClient {
     return { pack, downloads };
   }
 
-  async download(packId: ItchPackId, uploadId: string) {
+  async download(packId: ItchPackId, uploadId: string, directory?: string) {
     const { pack, upload: selected, signedFileUrl } = await this.resolveUpload(
       packId,
       uploadId,
     );
-    const result = await this.downloader.download({
+    const downloader = directory ? this.downloader.forDirectory(directory) : this.downloader;
+    const result = await downloader.download({
       provider: "itch",
       url: signedFileUrl,
       fileName: selected.suggestedFileName,
       identity: `${pack.id}:${selected.uploadId}`,
       reportedSourceUrl: pack.pageUrl,
     });
-    return { pack, upload: selected, result };
+    return { pack, upload: selected, result, directory: downloader.storageDirectory };
   }
 
   async resolveUpload(

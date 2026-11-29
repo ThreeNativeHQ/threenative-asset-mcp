@@ -59,7 +59,7 @@ async function callSearch(
       void clientSide.send({ jsonrpc: "2.0", id, method, params });
     });
 
-  await request(1, "initialize", {
+  const initialized = await request(1, "initialize", {
     protocolVersion: LATEST_PROTOCOL_VERSION,
     capabilities: {},
     clientInfo: { name: "threenative-asset-mcp-test", version: "1.0.0" },
@@ -73,7 +73,7 @@ async function callSearch(
     arguments: args,
   });
   await clientSide.close();
-  return { response, transport };
+  return { response, transport, initialized };
 }
 
 describe("fab_search_assets", () => {
@@ -233,4 +233,43 @@ describe("fab_search_assets", () => {
     expect(JSON.stringify(response.result)).toContain("FAB_INVALID_INPUT");
     expect(transport.search).not.toHaveBeenCalled();
   });
+});
+
+it("ranks a free CC0 result above an equally relevant NC result", async () => {
+  const { AssetFederation } = await import("../src/discovery/federation.js");
+  const { DirectAssetDownloader } = await import("../src/download/direct-asset-downloader.js");
+  type Adapter = import("../src/discovery/types.js").AssetAdapter;
+  const adapter = (id: string, name: string): Adapter => ({
+    id,
+    async search() {
+      return { truncated: false, items: [{
+        assetId: id + ":chair", provider: id, nativeId: "chair",
+        sourceUrl: "https://example.com/chair", title: "Chair", type: "3d-model",
+        itemKind: "asset", free: "yes",
+        license: { name, evidence: name, commercialUse: "unknown", attributionRequired: "unknown" },
+        canDownloadNow: false, downloadStatus: "manual", downloadReason: "manual",
+        providerRank: 0, rankingFactors: [],
+      }] };
+    },
+    async get() { throw new Error("Search only"); },
+  });
+  const federation = new AssetFederation([
+    adapter("ambientcg", "CC-BY-NC"), adapter("polyhaven", "CC0"),
+  ], new DirectAssetDownloader(), { toolVersion: "test" });
+  const result = await federation.search({ query: "chair", types: ["3d-model"], providers: ["ambientcg", "polyhaven"] });
+  expect(result.results.map((asset) => asset.nativeId + ":" + asset.license.name)).toEqual([
+    "chair:CC0", "chair:CC-BY-NC",
+  ]);
+});
+
+it("advertises the acquisition order and lists both paid producers last", async () => {
+  const { ASSET_SOURCES } = await import("../src/tools/source-directory.js");
+  const { initialized } = await callSearch({});
+  expect(initialized).toMatchObject({
+    result: { instructions: expect.stringMatching(/game's own files.*free CC0 catalogs.*ThreeNative cache.*sculpt or procedural bake.*paid producer/u) },
+  });
+  expect(ASSET_SOURCES.slice(-2).map((source) => [source.downloadTool, source.cost])).toEqual([
+    ["texture_project_paint", "credits"], ["audio_generate_sound", "credits"],
+  ]);
+  expect(ASSET_SOURCES.slice(0, -2).every((source) => source.cost === "free")).toBe(true);
 });

@@ -1,3 +1,5 @@
+import { DirectAssetDownloader, DirectAssetDownloadError } from "../download/direct-asset-downloader.js";
+import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
 import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
 import { z } from "zod";
 
@@ -60,7 +62,7 @@ function modelOutput(model: SketchfabModel) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof SketchfabClientError || error instanceof AssetLicenseError
+    error instanceof SketchfabClientError || error instanceof AssetLicenseError || error instanceof DirectAssetDownloadError
       ? {
           code: error.code,
           message: error.message,
@@ -192,11 +194,19 @@ const DownloadSchema = z.object({
   sizeBytes: z.number().int().nonnegative().optional(),
 });
 export const SketchfabGetDownloadsInputSchema = z.object({
+  projectRoot: ProjectRootSchema.describe("Save one archive and its licence in this game. Omit to return temporary URLs."),
+  format: z.enum(["gltf", "glb", "source", "usdz"]).default("gltf"),
   allowNonCommercial: z.boolean().optional(),
   modelId: z.string().trim().regex(/^[0-9a-f]{32}$/i),
 });
 export const SketchfabGetDownloadsOutputSchema = z.object({
   downloads: z.array(DownloadSchema).max(10),
+  saved: z.object({
+    path: z.string().max(4096),
+    format: z.string().max(30),
+    sizeBytes: z.number().int().nonnegative(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  }).optional(),
   provider: z.literal("Sketchfab"),
   authentication: z.literal("user-token"),
   warning: z.literal(
@@ -204,16 +214,43 @@ export const SketchfabGetDownloadsOutputSchema = z.object({
   ),
 });
 
-export function createSketchfabGetDownloadsHandler(client: SketchfabClient) {
+export function createSketchfabGetDownloadsHandler(
+  client: SketchfabClient,
+  downloader = new DirectAssetDownloader(),
+) {
   return async (raw: z.input<typeof SketchfabGetDownloadsInputSchema>) => {
     try {
       const input = SketchfabGetDownloadsInputSchema.parse(raw);
       client.requireToken();
       const model = await client.getModel(input.modelId);
-      checkLicense(identifyLicense(model.license?.slug, model.license?.label, model.license?.url), input.allowNonCommercial);
+      const license = identifyLicense(model.license?.slug, model.license?.label, model.license?.url);
+      checkLicense(license, input.allowNonCommercial);
+      const downloads = await client.getDownloads(input.modelId);
+      const root = input.projectRoot ? await gameRoot(input.projectRoot) : undefined;
+      let saved;
+      if (root) {
+        const selected = downloads.find((download) => download.format === input.format);
+        if (!selected?.url) throw new SketchfabClientError("SKETCHFAB_UPSTREAM_CHANGED", "Sketchfab does not offer the selected format.");
+        const sourceUrl = model.viewerUrl;
+        saved = await downloader.forDirectory(await gameAssets(root)).download({
+          provider: "sketchfab",
+          url: selected.url,
+          fileName: `${input.modelId}-${input.format}.zip`,
+          identity: JSON.stringify([input.modelId, input.format, model.license, input.allowNonCommercial === true]),
+          reportedSourceUrl: sourceUrl,
+          ...(selected.sizeBytes === undefined ? {} : { expectedSize: selected.sizeBytes }),
+        });
+        const author = model.author?.displayName ?? model.author?.username;
+        await recordProvenance(root, [saved.path], {
+          license, licenseUrl: model.license?.url, author,
+          attribution: author ? `${model.name} by ${author}` : model.license?.requirements,
+          source: "sketchfab", sourceUrl, allowNonCommercial: input.allowNonCommercial,
+        });
+      }
       return success(
         SketchfabGetDownloadsOutputSchema.parse({
-          downloads: await client.getDownloads(input.modelId),
+          downloads: saved ? [] : downloads,
+          ...(saved ? { saved: { ...saved, format: input.format } } : {}),
           provider: "Sketchfab",
           authentication: "user-token",
           warning:

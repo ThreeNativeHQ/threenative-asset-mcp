@@ -1,3 +1,5 @@
+import { AssetLicenseError } from "../discovery/license.js";
+import { gameRoot, LicenseEvidenceSchema, localProvenance, ProjectRootSchema, ProvenanceError, requireGameOutput } from "../discovery/provenance.js";
 import { join, resolve } from "node:path";
 
 import { z } from "zod";
@@ -105,6 +107,9 @@ const SummarySchema = z.object({
 export type UnityImportSummary = z.output<typeof SummarySchema>;
 
 export const AssetImportUnityInputSchema = z.object({
+  projectRoot: ProjectRootSchema,
+  license: LicenseEvidenceSchema,
+  allowNonCommercial: z.boolean().optional(),
   source: z
     .string()
     .trim()
@@ -198,7 +203,7 @@ export function summarizeUnity(report: UnityImportReport, outputDir: string): Un
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof UnityImportError || error instanceof UnityPackageError || error instanceof ToolchainError
+    error instanceof AssetLicenseError || error instanceof ProvenanceError || error instanceof UnityImportError || error instanceof UnityPackageError || error instanceof ToolchainError
       ? { code: error.code, message: error.message, retryable: "retryable" in error ? error.retryable : false }
       : error instanceof z.ZodError
         ? {
@@ -226,7 +231,12 @@ export function createAssetImportUnityHandler(dependencies: ImportUnityDependenc
     try {
       const input = AssetImportUnityInputSchema.parse(rawInput);
       const outputDir = resolve(input.outputDir);
+      const provenance = await localProvenance(resolve(input.source), "unity", input.allowNonCommercial, input.license);
+      const projectRoot = await gameRoot(input.projectRoot);
+      if (projectRoot) await requireGameOutput(projectRoot, outputDir);
       const report = await runImport({
+        provenance,
+        projectRoot,
         source: resolve(input.source),
         outputDir,
         ...(input.assets ? { assets: input.assets } : {}),

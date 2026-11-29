@@ -131,7 +131,8 @@ describe("studio profile & meshopt acquisition", () => {
       assetId: "threenative:boulder",
       provider: "threenative",
       title: "Boulder",
-      license: { name: "CC0", commercialUse: "yes" },
+      license: { name: "CC0", commercialUse: "yes", url: "https://cc0", evidence: "ok" },
+      sourceUrl: "https://example.com/full",
       canDownloadNow: true,
     });
 
@@ -142,7 +143,7 @@ describe("studio profile & meshopt acquisition", () => {
       files: [{ path: "boulder.glb", bytes: 123, sha256: "abc", url: "https://x" }],
       receipt: { sha256: "huge" },
     }) as Record<string, unknown>;
-    expect(dl.receipt).toBeUndefined();
+    expect(dl.receipt).toEqual({ sha256: "huge" });
     expect(dl.files).toEqual([{ path: "boulder.glb", bytes: 123 }]);
   });
 

@@ -8,15 +8,16 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import {
   link,
+  lstat,
   mkdir,
   open,
   readFile,
-  stat,
   unlink,
   type FileHandle,
 } from "node:fs/promises";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
+import { requireGameOutput } from "../discovery/provenance.js";
 import { sizeMeters, type SizeMeters } from "../gltf-size.js";
 import type { ItchPackId } from "../itch/catalog.js";
 import type { ResolvedItchUpload } from "../itch/client.js";
@@ -124,7 +125,7 @@ async function writeAll(file: FileHandle, value: Uint8Array): Promise<void> {
 async function publishBytes(path: string, bytes: Uint8Array): Promise<boolean> {
   await mkdir(resolve(path, ".."), { recursive: true });
   try {
-    const existing = await stat(path);
+    const existing = await lstat(path);
     if (existing.isFile()) {
       const existingBytes = new Uint8Array(await readFile(path));
       if (sha256(existingBytes) !== sha256(bytes)) {
@@ -156,6 +157,9 @@ async function publishBytes(path: string, bytes: Uint8Array): Promise<boolean> {
       return false;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        if (!(await lstat(path)).isFile()) {
+          throw new BundleAssetError("BUNDLE_UNSAFE_PATH", "The bundle destination must be a regular file.");
+        }
         const existingBytes = new Uint8Array(await readFile(path));
         if (sha256(existingBytes) !== sha256(bytes)) {
           throw new BundleAssetError(
@@ -190,6 +194,16 @@ export class BundleAssetClient {
       join(process.env.HOME ?? process.cwd(), "Downloads", "threenative-asset-mcp", "assets");
     this.timeoutMs = options.timeoutMs ?? 30_000;
     this.maxEntryBytes = options.maxEntryBytes ?? 512 * 1024 * 1024;
+  }
+
+  get directory(): string {
+    return this.downloadDir;
+  }
+
+  forDirectory(downloadDir: string): BundleAssetClient {
+    return new BundleAssetClient({
+      itch: this.itch, fetch: this.fetch, timeoutMs: this.timeoutMs, maxEntryBytes: this.maxEntryBytes, downloadDir,
+    });
   }
 
   async listEntries(packId: ItchPackId, uploadId: string) {
@@ -285,6 +299,7 @@ export class BundleAssetClient {
       sourceHash(selectedPath),
       `${safeFileName(selected.getName() || `animation-${animations.indexOf(selected)}`)}.glb`,
     );
+    await requireGameOutput(resolve(this.downloadDir), dirname(outputPath));
     const alreadyExisted = await publishBytes(outputPath, output);
     return {
       path: outputPath,
@@ -347,7 +362,11 @@ export class BundleAssetClient {
       sourceHash(input.entryPath),
       safeFileName(basename(input.entryPath)),
     );
+    await requireGameOutput(resolve(this.downloadDir), dirname(outputPath));
     try {
+      if (!(await lstat(outputPath)).isFile()) {
+        throw new BundleAssetError("BUNDLE_UNSAFE_PATH", "The bundle cache entry must be a regular file.");
+      }
       const bytes = new Uint8Array(await readFile(outputPath));
       if (bytes.byteLength > this.maxEntryBytes) {
         throw new BundleAssetError(

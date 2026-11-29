@@ -25,7 +25,8 @@ export type DirectAssetProvider =
   | "polyfork"
   | "kenney"
   | "itch"
-  | "threenative";
+  | "threenative"
+  | "sketchfab";
 
 export type DirectAssetDownloadErrorCode =
   | "ASSET_DOWNLOAD_URL_REJECTED"
@@ -73,6 +74,7 @@ const PROVIDER_HOSTS: Record<DirectAssetProvider, ReadonlySet<string>> = {
   kenney: new Set(["kenney.nl"]),
   itch: new Set(),
   threenative: new Set(),
+  sketchfab: new Set(["media.sketchfab.com", "sketchfab-prod-media.s3.amazonaws.com"]),
 };
 
 function isAllowedProviderHost(provider: DirectAssetProvider, hostname: string): boolean {
@@ -118,6 +120,7 @@ function validateInitialUrl(provider: DirectAssetProvider, url: URL): boolean {
     );
   }
   if (provider === "kenney") return kenneySlug(url) !== undefined;
+  if (provider === "sketchfab") return url.pathname !== "/";
   if (provider === "threenative") return url.search === "" && THREENATIVE_FILE_PATH.test(url.pathname);
   if (provider === "itch") {
     return (

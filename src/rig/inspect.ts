@@ -371,7 +371,7 @@ export interface InspectedLibrary {
 
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
-async function readBoundedFile(path: string, maxBytes: number): Promise<Uint8Array> {
+export async function readBoundedFile(path: string, maxBytes: number): Promise<Uint8Array> {
   const info = await stat(path).catch(() => null);
   if (!info || !info.isFile()) {
     throw new RigAssetError("RIG_INVALID_INPUT", `No readable file at ${path}.`);

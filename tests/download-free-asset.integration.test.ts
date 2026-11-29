@@ -117,6 +117,7 @@ async function downloadTransport(options: {
 describe("free Fab downloads", () => {
   it("requires explicit Fab EULA acknowledgement in the MCP input", async () => {
     const client = {
+      getListing: vi.fn(),
       downloadFreeAsset: vi.fn(async () => {
         throw new Error("must not run");
       }),
