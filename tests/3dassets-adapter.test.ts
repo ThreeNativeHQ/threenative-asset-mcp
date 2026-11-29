@@ -7,6 +7,7 @@ import { Approved3dAssets } from "../src/curation/schema.js";
 import { createAssetAdapters } from "../src/discovery/adapters.js";
 import { acquire } from "../src/discovery/acquisition.js";
 import { DirectAssetDownloader } from "../src/download/direct-asset-downloader.js";
+import { ASSET_SOURCES } from "../src/tools/source-directory.js";
 
 it("rejects unscored, low-quality and non-CC0 rows at the curation boundary", () => {
   const row = {
@@ -42,4 +43,10 @@ it("refuses unapproved asset ids", async () => {
   const signal = new AbortController().signal;
   expect((await adapter.search("unapproved-example", ["3d-model"], 50, signal)).items).toEqual([]);
   await expect(adapter.get("unapproved-example", {}, signal)).rejects.toThrow(/not approved/i);
+});
+
+it("lists 3DAssets as an agent-ready curated CC0 source", () => {
+  expect(ASSET_SOURCES.find(({ id }) => id === "3dassets")).toMatchObject({
+    access: "mcp-curated", agentReady: true, searchTool: "asset_search", downloadTool: "asset_download", licenseTags: ["cc0"],
+  });
 });
