@@ -61,6 +61,60 @@ it("reads an FSD-style archive entry that crosses volume boundaries", async ({ o
 });
 
 describeWithTools(["ffmpeg"], "audio library ingest", () => {
+  it("preserves a full-scale source and ignores drift in empty bands", async ({ onTestFinished }) => {
+    const { ingestAudio } = await import("../scripts/audio-library/ingest.js");
+    const root = await mkdtemp(join(tmpdir(), "audio-library-gain-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const fixtures = [
+      ["full-scale.wav", "anoisesrc=color=white:amplitude=1:duration=2:seed=42:sample_rate=44100"],
+      ["empty-bands.wav", "aevalsrc=0.3*sin(2*PI*997*t):s=44100:d=2"],
+    ];
+    for (const [file, signal] of fixtures) {
+      execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", signal!, "-c:a", "pcm_s16le", join(root, file!)]);
+    }
+    const result = await ingestAudio(root, fixtures.map(([file]) => ({
+      ...metadata, file: file!, title: file!, read: () => readFile(join(root, file!)),
+    })));
+    expect(result.rejected).toEqual([]);
+    const [fullScale, quietBands] = result.accepted;
+    expect(fullScale?.gainDb).toBeLessThan(0);
+    expect(quietBands?.gainDb).toBe(0);
+    const pcm = execFileSync("ffmpeg", [
+      "-v", "error", "-i", join(root, "audio", fullScale!.sha256 + ".ogg"), "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1",
+    ]);
+    let peak = 0;
+    for (let i = 0; i < pcm.length; i += 4) peak = Math.max(peak, Math.abs(pcm.readFloatLE(i)));
+    expect(peak).toBeLessThanOrEqual(0.98);
+  });
+
+  it("retries only previous CC0 refusals and preserves the accepted bytes", async ({ onTestFinished }) => {
+    const { ingestAudio, retryRefused } = await import("../scripts/audio-library/ingest.js");
+    const root = await mkdtemp(join(tmpdir(), "audio-library-retry-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const input = (file: string, seed: number) => {
+      const path = join(root, file);
+      execFileSync("ffmpeg", [
+        "-v", "error", "-f", "lavfi", "-i", `anoisesrc=amplitude=0.3:duration=2:seed=${seed}:sample_rate=44100`,
+        "-c:a", "pcm_s16le", path,
+      ]);
+      return { ...metadata, file, title: file, read: () => readFile(path) };
+    };
+    const existing = input("existing.wav", 42);
+    const next = input("next.wav", 17);
+    const nonCc0 = { ...next, file: "by.wav", license: "https://creativecommons.org/licenses/by/4.0/" };
+    const first = await ingestAudio(root, [existing, nonCc0]);
+    expect(first.accepted, JSON.stringify(first.rejected)).toHaveLength(1);
+    await writeFile(join(root, "rejected.jsonl"), [
+      ...first.rejected, { file: next.file, source: next.source, reason: "headroom: clip.ogg peak 1.05 exceeds 0.980" },
+    ].map((row) => JSON.stringify(row)).join("\n") + "\n");
+    function unread(): never { throw new Error("This input should be skipped"); }
+    const retried = await retryRefused(root, [{ ...existing, read: unread }, { ...nonCc0, read: unread }, next]);
+    expect(retried.rejected).toEqual(first.rejected);
+    expect(retried.accepted).toHaveLength(2);
+    expect(retried.accepted[0]).toEqual(first.accepted[0]);
+    expect(retried.accepted[1]?.title).toBe("next.wav");
+  });
+
   it("keeps clean CC0 audio and logs each refusal", async ({ onTestFinished }) => {
     const { ingestAudio } = await import("../scripts/audio-library/ingest.js");
     const root = await mkdtemp(join(tmpdir(), "audio-library-ingest-"));
@@ -94,7 +148,7 @@ describeWithTools(["ffmpeg"], "audio library ingest", () => {
       { file: "credited.wav", reason: expect.stringMatching(/cc-by/) },
       { file: "false-grant.wav", reason: expect.stringMatching(/explicit CC0/) },
       { file: "silent.wav", reason: expect.stringMatching(/silence/) },
-      { file: "clipped.wav", reason: expect.stringMatching(/headroom/) },
+      { file: "clipped.wav", reason: expect.stringMatching(/source clipping/i) },
       { file: "dc.wav", reason: expect.stringMatching(/dc/) },
       { file: "same.flac", reason: expect.stringMatching(/duplicate PCM/i) },
     ]);

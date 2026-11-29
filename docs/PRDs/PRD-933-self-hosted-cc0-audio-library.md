@@ -56,12 +56,14 @@ FSD50K / Kenney / Tallbeard archive   →   R2  audio/<sha256>.ogg (immutable)  
 
 1. **Ingest** (`scripts/audio-library/`, run on the laptop): read each source's own licence record (FSD50K
    clip `license` field, the pack's `License.txt`), keep CC0 only and log every refusal with its reason. Run the
-   existing inspector (decode, silence, clipping, DC offset) and drop defects. Transcode with ffmpeg libvorbis
-   `-q:a 5` (about 160 kbps stereo, VBR), channels and sample rate preserved. A quality gate decodes the result
-   and refuses it when any of the inspector's five spectrum bands differs from the original by more than 1.5 dB. Dedupe on the SHA-256 of decoded PCM. Keep originals in
+   existing inspector for decode, silence, DC offset and loop seams. Refuse flat-topped PCM at full scale.
+   Transcode with ffmpeg libvorbis `-q:a 5` (about 160 kbps stereo, VBR). Preserve channels and sample rate.
+   Apply gain before encoding when needed, and verify that the decoded peak stays at or below 0.98.
+   Check the 1.5 dB spectrum drift limit on source bands within 30 dB of the strongest source band.
+   Dedupe on the SHA-256 of decoded PCM. Keep originals in
    `~/.cache/threenative-asset-mcp/audio-library/originals/`. Emit `manifest.jsonl`: hash, category (FSD50K
    AudioSet labels, pack name), title, description, tags, duration, channels, loop flag, source URL, author,
-   licence, dataset attribution.
+   licence, dataset attribution and applied gain in dB.
 2. **Worker**: audio rows join the existing `asset_cache` table and FTS index (a migration adds duration,
    channels, category, attribution). Objects go to R2 under their content hash with
    `Cache-Control: public, max-age=31536000, immutable`. A Vectorize index holds one `bge-small-en-v1.5`
@@ -87,10 +89,11 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 
 ## Acceptance Criteria
 
-- [x] AC-1 [local]: Ingest refuses every non-CC0 input, every inspector defect and every transcode whose spectrum
-  bands drift more than 1.5 dB, and names the reason per file. — proof: `npx vitest run
-  tests/audio-library-ingest.test.ts` (fixtures: a CC BY clip, a silent clip, a clipped clip, a duplicate
-  re-encode, a transcode forced to 32 kbps) — Evidence: 2 tests passed in the ingest suite. The test went red before the gates existed. It also checks DC offset and rejects a playlist named as WAV before decode.
+- [x] AC-1 [local]: Ingest refuses non-CC0 input, source clipping, other inspector defects, and a transcode
+  with more than 1.5 dB drift in source bands within 30 dB of the strongest band. It records each reason.
+  The output must decode at or below 0.98 peak. — proof: `npx vitest run tests/audio-library-ingest.test.ts`.
+  The new fixtures failed on the original full-scale source and the quiet band, then passed. The test verifies
+  recorded gain and independently decodes the peak. True source clipping and a 32 kbps transcode still fail.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
   audio packs, every row with source URL, author, licence and duration. — proof: the laptop ran
   `npx tsx scripts/audio-library/ingest.ts --all` and `npx tsx scripts/audio-library/report.ts`. Both exited 0.
@@ -118,8 +121,6 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 
 ## Blocked on
 
-- AC-2 needs an owner decision on the minimum clip count. Confirm whether to accept the measured 11,263
-  FSD50K clips with the current licence, quality and codec gates.
 - Production upload to R2 and D1 and the Worker deploy require João's explicit go-ahead after AC-2 is resolved.
 - The production Vectorize index and Workers AI binding require João's approval. The measured manifest would
   use 4,338,048 stored vector dimensions.
@@ -147,7 +148,7 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 ## Execution Phases
 
 #### Phase 1: Ingest builds a clean CC0 manifest locally
-**Status:** The full laptop run finished. The AC-2 minimum count needs an owner decision.
+**Status:** The quality gate is recalibrated. A laptop retry will measure AC-2 against the same 19,000 target.
 **Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
 `tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
 **Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence

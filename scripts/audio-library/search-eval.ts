@@ -158,7 +158,7 @@ async function evaluate(studio: string, model: string) {
       ]);
       const row: ManifestRow = {
         sha256: createHash("sha256").update(bytes).digest("hex"), pcmSha256: "0".repeat(64),
-        sizeBytes: bytes.length, durationSeconds: 1, channels: 1, sampleRate: 44100, loop: false,
+        sizeBytes: bytes.length, durationSeconds: 1, channels: 1, sampleRate: 44100, loop: false, gainDb: 0,
         source: "fixture", license: "cc0", author: "Synthetic fixture", attribution: "Synthetic fixture",
         category: [category], title, description: "", tags: [], sourceUrl: "https://example.org/audio",
       };

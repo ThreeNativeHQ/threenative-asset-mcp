@@ -32,6 +32,7 @@ export const manifestRowSchema = metadataSchema.extend({
   durationSeconds: z.number().positive(),
   sampleRate: z.number().int().positive(),
   channels: z.number().int().min(1).max(2),
+  gainDb: z.number().nonpositive().default(0),
 });
 
 export type ManifestRow = z.infer<typeof manifestRowSchema>;

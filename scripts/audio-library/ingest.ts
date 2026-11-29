@@ -5,12 +5,14 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { AUDIO_BAND_NAMES, AudioInspector, INSPECT_LIMITS } from "../../src/audio/inspect.js";
+import { AUDIO_BAND_NAMES, AudioInspector, INSPECT_LIMITS, type AudioInspectResult } from "../../src/audio/inspect.js";
 import { identifyLicense } from "../../src/discovery/license.js";
-import { AUDIO_LIBRARY_DIR, type ManifestRow, manifestRowSchema, metadataSchema } from "./report.js";
+import { AUDIO_LIBRARY_DIR, type ManifestRow, manifestRowSchema, metadataSchema, readManifest } from "./report.js";
 
 const exec = promisify(execFile);
 const VORBIS_ARGS = ["-q:a", "5"];
+const PEAK_MAX = 0.98;
+const MIN_BAND_RATIO = 10 ** (-30 / 20);
 const SIGNATURES: Record<string, (bytes: Buffer) => boolean> = {
   ".wav": (bytes) => ["RIFF", "RF64"].includes(bytes.toString("ascii", 0, 4)) && bytes.toString("ascii", 8, 12) === "WAVE",
   ".ogg": (bytes) => bytes.toString("ascii", 0, 4) === "OggS",
@@ -19,11 +21,15 @@ const SIGNATURES: Record<string, (bytes: Buffer) => boolean> = {
 };
 const hash = (buffer: Buffer | Uint8Array | string) => createHash("sha256").update(buffer).digest("hex");
 
-export type AudioInput = Omit<ManifestRow, "sha256" | "pcmSha256" | "sizeBytes" | "durationSeconds" | "sampleRate" | "channels" | "license"> & {
+export type AudioInput = Omit<ManifestRow, "sha256" | "pcmSha256" | "sizeBytes" | "durationSeconds" | "sampleRate" | "channels" | "license" | "gainDb"> & {
   file: string;
   license: string;
   read(): Promise<Uint8Array>;
 };
+
+type Refusal = { file: string; source: string; reason: string };
+type IngestOptions = { vorbisArgs?: string[]; progress?: (summary: string) => void };
+type IngestResult = { accepted: ManifestRow[]; rejected: Refusal[] };
 
 function validCc0(value: string): boolean {
   // Read the grant line. A CC0 pack can mention commercial and non-commercial uses in its prose.
@@ -51,21 +57,45 @@ function bandDrift(before: number, after: number): number {
   return before === after ? 0 : Math.abs(20 * Math.log10(after / before));
 }
 
+function checked(result: AudioInspectResult, ignorePeak: boolean) {
+  const measured = result.measured;
+  const findings = result.findings.filter((finding) =>
+    !(ignorePeak && finding.name === "headroom" && finding.severity === "error" && measured && measured.peak > PEAK_MAX));
+  if (!measured || result.technicalStatus === "unverified" || findings.length > 0) {
+    throw new Error(findings.map(({ name, reason }) => `${name}: ${reason}`).join("; ")
+      || `Inspection ${result.technicalStatus}.`);
+  }
+  return measured;
+}
+
+function clippedPcm(pcm: Buffer, channels: number): boolean {
+  // Three equal samples at the PCM rail indicate a flat top. An isolated full-scale sample has no plateau.
+  const frame = channels * 4;
+  for (let offset = 2 * frame; offset < pcm.length; offset += 4) {
+    const value = pcm.readFloatLE(offset);
+    if (Math.abs(value) >= 32767 / 32768 &&
+        pcm.readFloatLE(offset - frame) === value && pcm.readFloatLE(offset - 2 * frame) === value) return true;
+  }
+  return false;
+}
+
 export async function ingestAudio(
   root: string,
   inputs: AsyncIterable<AudioInput> | Iterable<AudioInput>,
-  options: { vorbisArgs?: string[]; progress?: (summary: string) => void } = {},
-) {
+  options: IngestOptions = {},
+  preserved: IngestResult = { accepted: [], rejected: [] },
+): Promise<IngestResult> {
   const originals = join(root, "originals");
   const objects = join(root, "audio");
   const checkpoints = join(root, "checkpoints");
   for (const dir of [originals, objects, checkpoints]) await mkdir(dir, { recursive: true, mode: 0o700 });
   const scratch = await mkdtemp(join(root, ".ingest-"));
   const inspector = new AudioInspector({ audioDir: scratch, inspectRoots: [originals, scratch], spectrograms: false });
-  const seenPcm = new Set<string>();
-  const seenObjects = new Set<string>();
-  const accepted: ManifestRow[] = [];
-  const rejected: { file: string; source: string; reason: string }[] = [];
+  const accepted = [...preserved.accepted];
+  const rejected = [...preserved.rejected];
+  const seenPcm = new Set(accepted.map((row) => row.pcmSha256));
+  const seenObjects = new Set(accepted.map((row) => row.sha256));
+  const previousCount = accepted.length + rejected.length;
   const vorbisArgs = options.vorbisArgs ?? VORBIS_ARGS;
   const pcmBufferLimit = INSPECT_LIMITS.maxSeconds * INSPECT_LIMITS.maxSampleRate * INSPECT_LIMITS.maxChannels * 4;
   async function prepare(input: AudioInput): Promise<{ row: ManifestRow; checkpoint: string; encoded?: string }> {
@@ -100,38 +130,45 @@ export async function ingestAudio(
       if (!row) {
         encoded = join(scratch, randomUUID() + ".ogg");
         await atomicWrite(original, bytes);
-        const inspect = async (path: string) => {
-          const result = await inspector.inspect({ path, loop: input.loop });
-          if (result.technicalStatus !== "pass" || !result.measured) {
-            throw new Error(result.findings.map(({ name, reason }) => `${name}: ${reason}`).join("; ")
-              || `Inspection ${result.technicalStatus}.`);
-          }
-          return result.measured;
-        };
-
-        const before = await inspect(original);
+        const inspect = (path: string) => inspector.inspect({ path, loop: input.loop });
+        const before = checked(await inspect(original), true);
         const { stdout: pcm } = await exec("ffmpeg", [
           "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", original, "-map", "0:a:0",
           "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1",
         ], { encoding: "buffer", maxBuffer: pcmBufferLimit, timeout: 120_000 });
+        if ([".wav", ".flac"].includes(extension) && before.peak >= 32767 / 32768 && clippedPcm(pcm, before.channels)) {
+          throw new Error("Source clipping: PCM has a flat top at full scale.");
+        }
         const pcmSha256 = createHash("sha256").update(`${before.sampleRate}/${before.channels}/`).update(pcm).digest("hex");
         if (seenPcm.has(pcmSha256)) throw new Error("Duplicate PCM.");
-        await exec("ffmpeg", [
-          "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", original, "-map", "0:a:0",
-          "-map_metadata", "-1", "-c:a", "libvorbis", ...vorbisArgs, encoded,
-        ], { timeout: 120_000 });
-        const after = await inspect(encoded);
+        const encode = async (path: string, gainDb: number) => {
+          await exec("ffmpeg", [
+            "-nostdin", "-y", "-v", "error", "-protocol_whitelist", "file,pipe", "-i", original, "-map", "0:a:0",
+            "-map_metadata", "-1", ...(gainDb === 0 ? [] : ["-af", `volume=${gainDb}dB`]),
+            "-c:a", "libvorbis", ...vorbisArgs, path,
+          ], { timeout: 120_000 });
+          return inspect(path);
+        };
+        let gainDb = before.peak > PEAK_MAX ? -1 - 20 * Math.log10(before.peak) : 0;
+        let result = await encode(encoded, gainDb);
+        if (result.measured && result.measured.peak > PEAK_MAX) {
+          gainDb += 20 * Math.log10(0.95 / result.measured.peak);
+          result = await encode(encoded, gainDb);
+        }
+        const after = checked(result, false);
         if (before.sampleRate !== after.sampleRate || before.channels !== after.channels) {
           throw new Error("Transcode changed the sample rate or channel count.");
         }
+        const bandFloor = Math.max(...Object.values(before.bands)) * MIN_BAND_RATIO;
         for (const band of AUDIO_BAND_NAMES) {
+          if (before.bands[band] < bandFloor) continue;
           const drift = bandDrift(before.bands[band], after.bands[band]);
           if (drift > 1.5) throw new Error(`Transcode spectrum ${band} changed by ${drift.toFixed(2)} dB (limit 1.5 dB).`);
         }
         const ogg = await readFile(encoded);
         row = {
           ...metadata, sha256: hash(ogg), pcmSha256, sizeBytes: ogg.length,
-          channels: after.channels, sampleRate: after.sampleRate, durationSeconds: after.durationSeconds,
+          channels: after.channels, sampleRate: after.sampleRate, durationSeconds: after.durationSeconds, gainDb,
         };
       }
       return { row, checkpoint, ...(encoded === undefined ? {} : { encoded }) };
@@ -166,8 +203,8 @@ export async function ingestAudio(
         const { file, source } = batch[index]!;
         rejected.push({ file, source, reason: error instanceof Error ? error.message : String(error) });
       }
-      const count = accepted.length + rejected.length;
-      if (count % 500 === 0) options.progress?.(`${count} files checked. ${accepted.length} accepted, ${rejected.length} refused.`);
+      const count = accepted.length + rejected.length - previousCount;
+      if (count % 500 === 0) options.progress?.(`${count} files checked this run. ${accepted.length} accepted, ${rejected.length} refused overall.`);
     }
   }
 
@@ -183,22 +220,49 @@ export async function ingestAudio(
     }
     await finish(batch);
     const jsonl = (rows: unknown[]) => rows.map((row) => JSON.stringify(row) + "\n").join("");
-    await atomicWrite(join(root, "rejected.jsonl"), jsonl(rejected));
     await atomicWrite(join(root, "manifest.jsonl"), jsonl(accepted));
+    await atomicWrite(join(root, "rejected.jsonl"), jsonl(rejected));
     return { accepted, rejected };
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
 }
 
+export async function retryRefused(
+  root: string,
+  inputs: AsyncIterable<AudioInput> | Iterable<AudioInput>,
+  options: IngestOptions = {},
+  baseline = root,
+): Promise<IngestResult> {
+  const accepted = await readManifest(join(baseline, "manifest.jsonl"));
+  const previous = (await readFile(join(baseline, "rejected.jsonl"), "utf8")).trim().split("\n")
+    .filter(Boolean).map((line) => JSON.parse(line) as Refusal);
+  const rejected = previous.filter(({ reason }) => reason.startsWith("License "));
+  const key = ({ source, file }: Pick<Refusal, "source" | "file">) => JSON.stringify([source, file]);
+  const pending = new Set(previous.filter(({ reason }) => !reason.startsWith("License ")).map(key));
+  async function* selected() {
+    for await (const input of inputs) {
+      if (pending.delete(key(input))) yield input;
+    }
+    if (pending.size) throw new Error(`${pending.size} previously refused files are missing from the sources.`);
+  }
+  return ingestAudio(root, selected(), options, { accepted, rejected });
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const command = process.argv[2];
-    if (command !== "--all" && command !== "--packs") throw new Error("Usage: ingest.ts --all|--packs");
+    if (command !== "--all" && command !== "--packs" && command !== "--retry-refused") {
+      throw new Error("Usage: ingest.ts --all|--packs|--retry-refused [baseline-directory]");
+    }
     const { sourceClips } = await import("./sources.js");
     const packsOnly = command === "--packs";
     const output = packsOnly ? join(AUDIO_LIBRARY_DIR, "pack-ingest") : AUDIO_LIBRARY_DIR;
-    const result = await ingestAudio(output, sourceClips(AUDIO_LIBRARY_DIR, packsOnly), { progress: console.log });
+    const inputs = sourceClips(AUDIO_LIBRARY_DIR, packsOnly);
+    const options = { progress: console.log };
+    const result = command === "--retry-refused"
+      ? await retryRefused(output, inputs, options, process.argv[3])
+      : await ingestAudio(output, inputs, options);
     console.log(`Accepted ${result.accepted.length} clips. Refused ${result.rejected.length} clips.`);
   } catch (error) {
     console.error(error);

@@ -52,6 +52,16 @@ rows in `manifest.jsonl` and reasons for refused rows in `rejected.jsonl`.
 `--packs` runs just the Kenney and Tallbeard packs and writes to the separate
 `pack-ingest/` folder.
 
+Ingest checks source clipping, then applies gain before Vorbis encoding when
+needed. The decoded peak must stay at or below 0.98. The manifest records the
+applied gain as `gainDb`. Ingest checks the 1.5 dB drift limit on bands within
+30 dB of the source's strongest band.
+
+To retry the earlier refusals, copy `manifest.jsonl` and `rejected.jsonl` into
+a baseline directory, then run
+`npx tsx scripts/audio-library/ingest.ts --retry-refused <baseline-directory>`.
+The retry keeps the accepted files and skips all licence refusals.
+
 Run `npx tsx scripts/audio-library/report.ts [manifest.jsonl] [monthlySearches]`
 to see storage bytes, vector dimensions, and projected storage and search
 cost. Run `npx tsx scripts/audio-library/seed.ts [manifest.jsonl]` to check the
