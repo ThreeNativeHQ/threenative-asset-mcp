@@ -104,6 +104,30 @@ describe("audio source catalog", () => {
     expect(result.items.map(({ id }) => id)).toEqual(["threenative-footstep"]);
     expect(durationOnly.items.map(({ id }) => id)).toEqual(["threenative-footstep", "threenative-wind", "threenative-short"]);
   });
+
+  it("finds library music below the Worker's eight-row cap", async () => {
+    const effect = {
+      prompt: "Forest sound", tags: "", type: "audio", format: "ogg", provider: "threenative",
+      license: "cc0", hasPreview: true, category: ["Wind"], durationSeconds: 2,
+      channels: 1, loop: false, sourceUrl: "https://example.org/sound", attribution: "Fixture", byteSize: 1,
+    };
+    const tracks = [
+      { ...effect, id: "loop", category: ["Tallbeard Music Loops"], loop: true },
+      { ...effect, id: "music", category: ["Music"] },
+    ];
+    const ranked = [...Array.from({ length: 8 }, (_, i) => ({ ...effect, id: `effect-${i}` })), ...tracks];
+    const client = new ThreeNativeCatalogClient({ env: {}, fetch: async (request) => {
+      const { searchParams } = new URL(String(request));
+      const category = searchParams.get("category");
+      const matching = category === null ? ranked : ranked.filter((item) => item.category.includes(category));
+      return Response.json({ items: matching.slice(0, Math.min(Number(searchParams.get("limit")), 8)) });
+    } });
+    const search = createAudioSearchHandler(new AudioCatalogClient(), client);
+    const result = outputOf(await search({ source: "threenative", query: "forest", kind: "music" }));
+
+    expect(result.items.map(({ id }) => id).sort()).toEqual(["threenative-loop", "threenative-music"]);
+    expect(result.total).toBe(2);
+  });
 });
 
 describe("audio downloads", () => {

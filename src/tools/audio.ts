@@ -176,17 +176,29 @@ export function createAudioSearchHandler(
       const { category, minDurationSeconds, maxDurationSeconds } = input;
       const filtered = category !== undefined || minDurationSeconds !== undefined || maxDurationSeconds !== undefined;
       const wantsOwn = threenative !== undefined && ["all", "threenative"].includes(input.source) && input.kind !== "mixed";
-      const own = wantsOwn
-        ? (await threenative.search(input.query ?? "", "audio", 8, AbortSignal.timeout(10_000), {
-            category, minDurationSeconds, maxDurationSeconds,
-          }).then((found) => found.items, () => []))
-            .map((item) => threenativeAudio(threenative, item))
-            .filter((item) => input.kind === "all" || item.kind === input.kind)
-            .filter(({ category: categories, durationSeconds }) =>
-              (category === undefined || categories?.some((value) => value.toLowerCase() === category.toLowerCase())) &&
-              (minDurationSeconds === undefined || (durationSeconds !== undefined && durationSeconds >= minDurationSeconds)) &&
-              (maxDurationSeconds === undefined || (durationSeconds !== undefined && durationSeconds <= maxDurationSeconds)))
-        : [];
+      let own: ReturnType<typeof threenativeAudio>[] = [];
+      if (wantsOwn) {
+        const workerLimit = 8;
+        const signal = AbortSignal.timeout(10_000);
+        const search = (requestedCategory?: string) =>
+          threenative.search(input.query ?? "", "audio", workerLimit, signal, {
+            category: requestedCategory, minDurationSeconds, maxDurationSeconds,
+          }).then((found) => found.items, () => []);
+        const matches = (requestedCategory?: string) => (item: ReturnType<typeof threenativeAudio>) =>
+          (input.kind === "all" || item.kind === input.kind) &&
+          (requestedCategory === undefined ||
+            item.category?.some((value) => value.toLowerCase() === requestedCategory.toLowerCase())) &&
+          (minDurationSeconds === undefined || (item.durationSeconds !== undefined && item.durationSeconds >= minDurationSeconds)) &&
+          (maxDurationSeconds === undefined || (item.durationSeconds !== undefined && item.durationSeconds <= maxDurationSeconds));
+        const rows = await search(category);
+        own = rows.map((item) => threenativeAudio(threenative, item)).filter(matches(category));
+        // The Worker caps each search at eight. Retry an empty music result with the library's known music categories.
+        if (input.kind === "music" && category === undefined && own.length === 0 && rows.length === workerLimit) {
+          const groups = await Promise.all(["Music", "Tallbeard Music Loops"].map(async (musicCategory) =>
+            (await search(musicCategory)).map((item) => threenativeAudio(threenative, item)).filter(matches(musicCategory))));
+          own = [...new Map(groups.flat().map((item) => [item.id, item])).values()].slice(0, workerLimit);
+        }
+      }
       // Other catalogs have no duration or category data.
       const items = filtered ? own : [
         ...own,
