@@ -1,6 +1,6 @@
 # PRD-942 — A curation gate approves index assets, and Amazon Berkeley Objects is its first provider
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 **Priority:** P2 — AC-1: no realistic furniture or interior props reach `asset_search` today
 **Complexity:** 6 (MEDIUM) — new adapter, offline curation script, external dataset, vision-model call
 **Owner:** João
@@ -41,7 +41,7 @@ Hosting: none. Metadata JSON in the repo (ids and numbers, no binaries), files f
 - [ ] AC-1 [local]: `asset_search {query:"office chair"}` through the packed MCP returns approved ABO items with CC BY 4.0 and `attributionRequired: "yes"` — proof: `npx vitest run tests/mcp-smoke.test.ts -t abo` — Evidence: pending.
 - [ ] AC-2 [local]: an id absent from the approved list never appears in search or downloads — proof: `npx vitest run tests/abo-adapter.test.ts` — Evidence: pending.
 - [ ] AC-3 [local]: a downloaded ABO GLB whose bytes differ from the approved SHA-256 is refused — proof: same test — Evidence: pending.
-- [ ] AC-4 [local]: a curation run over 50 real ABO chairs writes scores, rejects at least the branded or broken ones, and the contact sheet matches the verdicts by eye — proof: `npx tsx scripts/curate-index.ts abo --category chair --limit 50` plus the contact sheet in `~/Downloads/prd-935-abo-curation/` — Evidence: pending.
+- [ ] AC-4 [local]: a curation run over 50 real ABO chairs writes scores, rejects at least the branded or broken ones, and the contact sheet matches the verdicts by eye — proof: `npx tsx scripts/curate-index.ts abo --category chair --limit 50` plus the contact sheet in `~/Downloads/prd-942-abo-curation/` — Evidence: pending.
 
 ## Integration Ledger
 
@@ -55,15 +55,19 @@ Hosting: none. Metadata JSON in the repo (ids and numbers, no binaries), files f
 - 2026-11-28 (agent, from owner constraints): approved list in the repo, not D1. A few thousand ids fit in one JSON
   file; D1 adds a deploy path for no gain at this size.
 
+- 2026-11-28 (coordinator): No OpenRouter key is available on this host. The curating agent scores the rendered
+  contact sheets using the quality, branding and defects rubric. Finalize includes only deterministic passes
+  with quality at least 4 and no visible branding. No LLM API client is needed.
+
 ## Execution Phases
 
 #### Phase 1: Curation script on real ABO chairs
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 **Files:** `scripts/curate-index.ts`, `src/curation/abo.approved.json`, `src/curation/schema.ts`
 - [ ] 50 real chairs curated, contact sheet checked by eye — proof: AC-4 command — covers AC-4.
 
 #### Phase 2: ABO adapter serves only approved items
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 **Files:** `src/discovery/adapters.ts`, `tests/abo-adapter.test.ts`, `docs/providers.md`, `README.md`
 - [ ] Red test first: unapproved id leaks today (no adapter), then is filtered; hash mismatch refused — proof: `npx vitest run tests/abo-adapter.test.ts` — covers AC-2, AC-3.
 - [ ] Packed MCP finds and downloads an approved chair with its licence sidecar — proof: `npx vitest run tests/mcp-smoke.test.ts -t abo` — covers AC-1.

@@ -42,6 +42,7 @@ search, metadata and guarded downloads, and it converts owned Unreal/Fab packs a
 | [Poly Haven](https://polyhaven.com/) | HDRIs, textures, models | CC0 (API use needs a visible credit) | Nothing |
 | [ambientCG](https://ambientcg.com/) | Materials, HDRIs, decals, models | CC0 | Nothing |
 | [Smithsonian 3D](https://3d.si.edu/) | Open Access scanned models | Open Access | Nothing |
+| [Amazon Berkeley Objects](https://amazon-berkeley-objects.s3.amazonaws.com/index.html) | Curated realistic chairs | CC BY 4.0, attribution required | Nothing |
 | [Polyfork](https://polyfork.dev/characters) | Free low-poly characters, props, animals, vehicles, kits | Mesh files CC BY 4.0 or the Polyfork licence (your choice); HD is Pro | Nothing |
 | [Sketchfab](https://sketchfab.com/) | Public models | Varies per model | `SKETCHFAB_API_TOKEN` for downloads only |
 | [Kenney](https://kenney.nl/) | 3D packs, audio | CC0 | Nothing |

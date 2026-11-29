@@ -962,3 +962,44 @@ describe("built stdio package", () => {
     30_000,
   );
 });
+
+describe("packed ABO discovery and acquisition", () => {
+  it("finds an approved office chair and writes its CC BY 4.0 sidecar", async () => {
+    const packed = await installPackedPackage();
+    const downloadDir = await mkdtemp(join(tmpdir(), "abo-smoke-"));
+    temporaryDirectories.push(downloadDir);
+    const { child } = await startInitializedServer({
+      ...packed,
+      environment: { ASSET_DOWNLOAD_DIR: downloadDir },
+    });
+    const search = (await callTool(child, 2, "asset_search", { query: "office chair" })) as {
+      result: { structuredContent: { results: Array<{ provider: string; assetId: string; license: unknown }> } };
+    };
+    const chair = search.result.structuredContent.results.find(({ provider }) => provider === "abo");
+    expect(chair).toBeDefined();
+    expect(chair?.license).toMatchObject({ name: "CC BY 4.0", commercialUse: "yes", attributionRequired: "yes" });
+
+    const detail = (await callTool(child, 3, "asset_get", { assetId: chair!.assetId })) as {
+      result: { structuredContent: { plan: { planToken: string; files: Array<{ metadata: { sha256: string } }> } } };
+    };
+    const plan = detail.result.structuredContent.plan;
+    expect(plan.files[0]?.metadata.sha256).toMatch(/^[a-f0-9]{64}$/u);
+    const download = (await callTool(child, 4, "asset_download", {
+      planToken: plan.planToken,
+      acceptLicense: true,
+    }, 60_000)) as {
+      result: { structuredContent: { directory: string; files: Array<{ path: string; sha256: string }> } };
+    };
+    const { directory, files } = download.result.structuredContent;
+    expect(files[0]?.sha256).toBe(plan.files[0]?.metadata.sha256);
+    const sidecar = JSON.parse(readFileSync(join(directory, files[0]!.path + ".license.json"), "utf8"));
+    expect(sidecar).toMatchObject({
+      license: "cc-by",
+      licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+      source: "abo",
+      author: "Amazon.com",
+      attribution: expect.stringContaining("Amazon.com"),
+    });
+    await stopServer(child);
+  }, 120_000);
+});

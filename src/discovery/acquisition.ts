@@ -1,3 +1,4 @@
+import { ABO_HOST } from "../curation/schema.js";
 import { checkLicense } from "./license.js";
 import { fromAsset, recordProvenance, writeCredits, writeLicenseSidecars } from "./provenance.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -75,6 +76,7 @@ export function validateFiles(detail: AssetDetail): void {
       polyhaven: ["dl.polyhaven.org"],
       ambientcg: ["ambientcg.com"],
       polyfork: ["polyfork.dev"],
+      abo: [ABO_HOST],
       kenney: ["kenney.nl"],
       threenative: new ThreeNativeCatalogClient().hosts(),
     };
@@ -395,6 +397,7 @@ export async function acquire(
         !Number.isSafeInteger(file.sizeBytes) ||
         file.sizeBytes < 0 ||
         !/^[a-f0-9]{64}$/u.test(file.sha256) ||
+        (selected.metadata?.sha256 !== undefined && file.sha256 !== selected.metadata.sha256) ||
         (selected.sizeBytes !== undefined && file.sizeBytes !== selected.sizeBytes)
       )
         throw new AcquisitionError("Acquisition cache integrity failure: file mismatch.");
@@ -447,7 +450,7 @@ export async function acquire(
         ...(file.sizeBytes !== undefined ? { expectedSize: file.sizeBytes } : {}),
         ...(file.md5 ? { expectedMd5: file.md5 } : {}),
       });
-      // A file the provider names by its SHA-256 (a ThreeNative companion) must be exactly those bytes.
+      // Require the exact bytes named by a provider digest, including curated GLBs.
       if (file.metadata?.sha256 !== undefined && downloaded.sha256 !== file.metadata.sha256)
         throw new AcquisitionError("Downloaded file hash mismatch: " + file.path);
       const destination = join(originals, file.path);
