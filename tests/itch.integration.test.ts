@@ -139,3 +139,22 @@ describe("curated itch.io downloads", () => {
     expect(JSON.stringify(result)).toContain("ITCH_UPLOAD_NOT_FOUND");
   });
 });
+
+describe("live curated model downloads", () => {
+  it.each([
+    ["kaykit-prototype-bits", /^Free\b/i],
+    ["quaternius-ultimate-nature", /^Ultimate Nature Pack/i],
+  ] as const)("downloads the free %s upload", async (packId, freeName) => {
+    const directory = await temporaryDirectory();
+    const client = new ItchAssetClient({ downloader: new DirectAssetDownloader({ downloadDir: directory }) });
+    const listing = await createItchListDownloadsHandler(client)({ packId });
+    if ("isError" in listing) throw new Error(JSON.stringify(listing));
+    const upload = listing.structuredContent.downloads.find((entry) => freeName.test(entry.name));
+    expect(upload).toBeDefined();
+    const result = await createItchDownloadHandler(client)({ packId, uploadId: upload!.uploadId, acceptLicense: true });
+    if ("isError" in result) throw new Error(JSON.stringify(result));
+    expect(result.structuredContent).toMatchObject({ packId, license: "CC0" });
+    expect(result.structuredContent.sizeBytes).toBeGreaterThan(1000);
+    expect((await readFile(result.structuredContent.path)).subarray(0, 2).toString()).toBe("PK");
+  }, 120_000);
+});

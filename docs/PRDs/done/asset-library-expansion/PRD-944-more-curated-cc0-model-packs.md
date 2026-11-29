@@ -1,6 +1,6 @@
 # PRD-944 — The best KayKit and Quaternius model packs are in the curated itch catalog
 
-**Status:** NOT STARTED
+**Status:** DONE
 **Priority:** P2 — AC-1: only one KayKit model pack (`kaykit-platformer`) is searchable today
 **Complexity:** 1 (LOW) — catalog entries on an existing client
 **Owner:** João
@@ -28,13 +28,17 @@ filtered by pack style.
 
 ## Acceptance Criteria
 
-- [ ] AC-1 [local]: `asset_search {query:"dungeon"}` returns the KayKit Dungeon pack with CC0 — proof: `npx vitest run tests/discovery-adapters.test.ts -t itch` — Evidence: pending.
-- [ ] AC-2 [local]: `itch_download_asset` downloads one new KayKit and one new Quaternius pack from the live site — proof: `npx vitest run tests/itch.integration.test.ts` — Evidence: pending.
+- [x] AC-1 [local]: `asset_search {query:"dungeon"}` returns the KayKit Dungeon pack with CC0 — proof: `npx vitest run tests/discovery-adapters.test.ts -t itch` — Evidence: 1 passed, 11 skipped (2026-11-28).
+- [x] AC-2 [local]: `itch_download_asset` downloads one new KayKit and one new Quaternius pack from the live site — proof: `npx vitest run tests/itch.integration.test.ts` — Evidence: 5 passed including two live downloads (2026-11-28).
 
 ## Execution Phases
 
 #### Phase 1: Catalog entries, verified live
-**Status:** NOT STARTED
+**Status:** DONE
 **Files:** `src/itch/catalog.ts`, `tests/discovery-adapters.test.ts`, `tests/itch.integration.test.ts`, `src/tools/source-directory.ts`
-- [ ] Search returns the new packs — proof: `npx vitest run tests/discovery-adapters.test.ts -t itch` — covers AC-1.
-- [ ] Live download of two new packs — proof: `npx vitest run tests/itch.integration.test.ts` — covers AC-2.
+- [x] Search returns the new packs — proof: `npx vitest run tests/discovery-adapters.test.ts -t itch` — covers AC-1; 1 passed, 11 skipped.
+- [x] Live download of two new packs — proof: `npx vitest run tests/itch.integration.test.ts` — covers AC-2; 5 passed.
+
+## Verification decisions
+
+The itch adapter matches only pack IDs and names and has no style filter or ranking; no unused `style` field was added. On 2026-11-28 each included page listed CC0 and an upload free without payment: Dungeon Pack (formerly Dungeon Remastered), Adventurers, City Builder Bits, Forest Nature, Prototype Bits, Ultimate Nature, and Modular Sci-Fi MegaKit. The KayKit listings also ask users not to resell unmodified packs or claim authorship. Ultimate Modular Men, Ultimate Modular Women, and Ultimate Monsters have no matching creator itch listing found, so they were excluded; the older LowPoly Animated Monsters listing is a different pack.

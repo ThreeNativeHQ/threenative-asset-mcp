@@ -352,7 +352,7 @@ describe("itch curated model packs", () => {
       ["kaykit", "prototype", "kaykit-prototype-bits"],
       ["quaternius", "nature", "quaternius-ultimate-nature"],
       ["quaternius", "sci fi", "quaternius-modular-sci-fi-megakit"],
-    ]) {
+    ] as const) {
       const result = await adapters.find((entry) => entry.id === provider)!.search(query, ["3d-model"], 20, signal());
       expect(result.items.find((item) => item.nativeId === id)).toMatchObject({
         nativeId: id, itemKind: "pack", license: { name: "CC0 1.0" },
