@@ -45,7 +45,7 @@ export const Candidate3dAssets = z.object({
   category: z.string().min(1), subtype: z.string().min(1), tags: z.array(z.string()),
   sourceUrl: z.string(), cdnUrl: z.string().url().refine((value) => {
     const url = new URL(value);
-    return url.protocol === "https:" && url.host === ASSETS3D_CDN && !url.search && !url.hash &&
+    return url.protocol === "https:" && url.host === ASSETS3D_CDN && !url.username && !url.password && !url.search && !url.hash &&
       /^\/assets\/[0-9]+\/v[0-9]+\/model\.glb$/u.test(url.pathname);
   }),
   license: z.literal("cc0-1.0"), aiGenerated: z.boolean(),

@@ -18,6 +18,7 @@ it("rejects unscored, low-quality and non-CC0 rows at the curation boundary", ()
   };
   expect(Approved3dAssets.safeParse([row]).success).toBe(true);
   expect(Approved3dAssets.safeParse([{ ...row, nativeId: "crate--123", sourceUrl: "https://3dassets.dev/assets/crate--123" }]).success).toBe(true);
+  expect(Approved3dAssets.safeParse([{ ...row, cdnUrl: "https://user@cdn.3dassets.dev/assets/123/v1/model.glb" }]).success).toBe(false);
   for (const invalid of [{ ...row, verdict: undefined }, { ...row, verdict: { ...row.verdict, quality: 3 } }, { ...row, license: "cc-by-4.0" }])
     expect(Approved3dAssets.safeParse([invalid]).success).toBe(false);
 });
