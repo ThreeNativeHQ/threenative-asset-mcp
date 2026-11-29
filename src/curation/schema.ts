@@ -37,3 +37,21 @@ export const ApprovedAbo = z.array(Candidate.extend({
   verdict: Verdict.refine(({ quality, branding }) => quality >= 4 && !branding),
   pipelineVersion: z.literal(PIPELINE_VERSION),
 })).refine((rows) => new Set(rows.map(({ nativeId }) => nativeId)).size === rows.length);
+
+export const ASSETS3D_CDN = "cdn.3dassets.dev";
+export const Candidate3dAssets = z.object({
+  nativeId: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(200),
+  title: z.string().trim().min(1).max(500),
+  category: z.string().min(1), subtype: z.string().min(1), tags: z.array(z.string()),
+  sourceUrl: z.string(), cdnUrl: z.string().url().refine((value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.host === ASSETS3D_CDN && !url.search && !url.hash &&
+      /^\/assets\/[0-9]+\/v[0-9]+\/model\.glb$/u.test(url.pathname);
+  }),
+  license: z.literal("cc0-1.0"), aiGenerated: z.boolean(),
+}).refine((row) => row.sourceUrl === `https://3dassets.dev/assets/${row.nativeId}`);
+export const Approved3dAssets = z.array(Candidate3dAssets.safeExtend({
+  sha256: Hash, measurements: Measurements,
+  verdict: Verdict.refine(({ quality, branding }) => quality >= 4 && !branding),
+  pipelineVersion: z.literal(PIPELINE_VERSION),
+})).refine((rows) => new Set(rows.map(({ nativeId }) => nativeId)).size === rows.length);

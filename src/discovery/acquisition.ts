@@ -1,4 +1,4 @@
-import { ABO_HOST } from "../curation/schema.js";
+import { ABO_HOST, ASSETS3D_CDN } from "../curation/schema.js";
 import { checkLicense } from "./license.js";
 import { fromAsset, recordProvenance, writeCredits, writeLicenseSidecars } from "./provenance.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -77,6 +77,7 @@ export function validateFiles(detail: AssetDetail): void {
       ambientcg: ["ambientcg.com"],
       polyfork: ["polyfork.dev"],
       abo: [ABO_HOST],
+      "3dassets": [ASSETS3D_CDN],
       kenney: ["kenney.nl"],
       threenative: new ThreeNativeCatalogClient().hosts(),
     };

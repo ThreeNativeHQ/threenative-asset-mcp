@@ -14,7 +14,7 @@ import {
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
-import { ABO_HOST, isAboGlbUrl } from "../curation/schema.js";
+import { ABO_HOST, ASSETS3D_CDN, isAboGlbUrl } from "../curation/schema.js";
 import { sizeMeters, type SizeMeters } from "../gltf-size.js";
 import { THREENATIVE_FILE_PATH, ThreeNativeCatalogClient } from "../threenative/client.js";
 
@@ -25,6 +25,7 @@ export type DirectAssetProvider =
   | "game-icons"
   | "polyfork"
   | "abo"
+  | "3dassets"
   | "kenney"
   | "itch"
   | "threenative"
@@ -74,6 +75,7 @@ const PROVIDER_HOSTS: Record<DirectAssetProvider, ReadonlySet<string>> = {
   "game-icons": new Set(["game-icons.net"]),
   polyfork: new Set(["polyfork.dev"]),
   abo: new Set([ABO_HOST]),
+  "3dassets": new Set([ASSETS3D_CDN]),
   kenney: new Set(["kenney.nl"]),
   itch: new Set(),
   threenative: new Set(),
@@ -102,6 +104,7 @@ function validateInitialUrl(provider: DirectAssetProvider, url: URL): boolean {
     return false;
   }
   if (provider === "abo") return isAboGlbUrl(url);
+  if (provider === "3dassets") return !url.search && /^\/assets\/[0-9]+\/v[0-9]+\/model\.glb$/u.test(url.pathname);
   if (provider === "ambientcg") {
     return (
       url.hostname === "ambientcg.com" && url.pathname === "/get" && url.searchParams.has("file")

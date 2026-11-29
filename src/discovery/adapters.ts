@@ -1,5 +1,6 @@
 import approvedAbo from "../curation/abo.approved.json" with { type: "json" };
-import { ABO_ROOT, ApprovedAbo, aboGlbUrl } from "../curation/schema.js";
+import approved3dAssets from "../curation/3dassets.approved.json" with { type: "json" };
+import { ABO_ROOT, ApprovedAbo, Approved3dAssets, aboGlbUrl } from "../curation/schema.js";
 import { AmbientCgClient, type AmbientCgAsset } from "../ambientcg/client.js";
 import { ITCH_PACKS } from "../itch/catalog.js";
 import { KenneyClient, type KenneyDetail, type KenneyEntry } from "../kenney/client.js";
@@ -600,6 +601,41 @@ function aboAdapter(): AssetAdapter {
   };
 }
 
+const ASSETS3D = new Map(Approved3dAssets.parse(approved3dAssets).map((row) => [row.nativeId, row]));
+const ASSETS3D_TERMS = "CC0 1.0 Universal; no attribution required.";
+function assets3dAsset(row: ReturnType<typeof Approved3dAssets.parse>[number]): Asset {
+  return base("3dassets", row.nativeId, row.sourceUrl, row.title, "3d-model", {
+    free: "yes", license: { name: "CC0 1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/",
+      evidence: ASSETS3D_TERMS, commercialUse: "yes", attributionRequired: "no" },
+    downloadStatus: "direct", canDownloadNow: true,
+    downloadReason: "The curated original GLB is available with SHA-256 verification.",
+    rankingFactors: ["curated original GLB"],
+  });
+}
+function assets3dAdapter(): AssetAdapter {
+  return {
+    id: "3dassets",
+    async search(query, types, limit, signal) {
+      signal.throwIfAborted();
+      if (!types.includes("3d-model")) return { items: [], truncated: false };
+      const matches = [...ASSETS3D.values()].filter((row) =>
+        wordMatch(query, [row.nativeId, row.title, row.category, ...row.tags]).score === 1);
+      return { items: ranked(matches.slice(0, limit).map(assets3dAsset)), truncated: matches.length > limit };
+    },
+    async get(id, selection, signal) {
+      signal.throwIfAborted();
+      const row = ASSETS3D.get(id);
+      if (!row) throw new AcquisitionError("This 3DAssets model is not approved.");
+      const asset = assets3dAsset(row);
+      const alternatives = ["glb/original"];
+      if ((selection.format && selection.format.toLowerCase() !== "glb") || selection.resolution || selection.mapRoles?.length)
+        return unavailable(asset, alternatives, "3DAssets offers the original GLB only.", ASSETS3D_TERMS);
+      return { asset, files: [{ id, path: `${id}.glb`, url: row.cdnUrl, role: "main-model", metadata: { sha256: row.sha256 } }],
+        selectedVariant: "glb/original", selectionExplanation: "CDN GLB pinned to the curated SHA-256.", alternatives, termsText: ASSETS3D_TERMS };
+    },
+  };
+}
+
 export interface AssetAdapterClients {
   polyhaven?: PolyHavenClient;
   ambientcg?: AmbientCgClient;
@@ -952,6 +988,7 @@ export function createAssetAdapters(clients: AssetAdapterClients = {}): AssetAda
   ];
   adapters.push(threenativeAdapter(clients.threenative));
   adapters.push(aboAdapter());
+  adapters.push(assets3dAdapter());
   adapters.push({
     id: "procedural",
     async search(query, types, limit, signal) {
