@@ -1,8 +1,7 @@
 # PRD-933 — Agents find and import 20,000 self-hosted CC0 sounds through the tools they already use
 
-**Status:** BLOCKED
-**Blocker:** All local ACs pass. Waiting on João's go-ahead for the production upload, the Worker deploy and the Vectorize index.
-**Priority:** P2. Production work is blocked on the owner gate below.
+**Status:** DONE
+**Priority:** P2.
 **Complexity:** 8 (HIGH) — ingest module, Studio Worker schema and search, MCP tools; crosses the asset-mcp and
 live-studio release boundaries; writes production R2 and D1.
 **Owner:** João
@@ -131,11 +130,20 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   seed command refuses a manifest over 10 GB or 10M dimensions. — proof: `npx vitest run
   tests/audio-library-ingest.test.ts` — Evidence: the CLI reports usage and exits 1 for each oversized manifest. The test went red before the report and guard existed.
 
-## Blocked on
+## Production verification
 
-- Production upload to R2 and D1 and the Worker deploy — unblocked by João's explicit go-ahead.
-- The production Vectorize index and Workers AI binding require João's approval. The measured manifest would
-  use 4,338,048 stored vector dimensions.
+João authorized the deploy, Vectorize index and production seed on 2026-11-29. Studio PR #358
+squash-merged as `8fd54b12`. Worker version 179 deployed with semantic search enabled and passed
+all six deployment smoke checks.
+
+- [x] D1 has 17,491 active library rows with the expected content hashes and 1,394,072,898 audio bytes.
+- [x] The 384-dimensional `studio-audio-library` index has the same 17,491 content hashes.
+- [x] The live gateway returned gravel footsteps and ranked Kenney's `beltHandle1` first for
+  `belt handle` within the Kenney pack.
+- [x] A production download returned `audio/ogg`, matched the source SHA-256, and returned HTTP 304
+  for a matching ETag. The public response carries `public, no-cache, must-revalidate`.
+- [x] The built MCP used the production gateway without a token, filtered gravel footsteps by category
+  and duration, and wrote the 237,560-byte Vorbis file, CC0 sidecar and attribution into a temporary project.
 
 ## Integration Ledger
 
@@ -182,15 +190,15 @@ words. Read archives in their own empty directory (untrusted data). Write atomic
   17,431 FSD50K clips. See AC-2 for the measured refusals.
 
 #### Phase 2: The Worker stores and searches library rows (live-studio)
-**Status:** DONE locally. [Studio draft PR #358](https://github.com/ThreeNativeHQ/threenative-studio/pull/358).
-**Files:** `hosting/cloudflare/migrations/0042_asset_cache_audio_library.sql`, `src/assetCache.ts` (filters,
+**Status:** DONE in production. [Studio PR #358](https://github.com/ThreeNativeHQ/threenative-studio/pull/358).
+**Files:** `hosting/cloudflare/migrations/0043_asset_cache_audio_library.sql`, `src/assetCache.ts` (filters,
 hybrid merge), `src/assetCachePublic.ts` (row by id, immutable headers), `wrangler.jsonc` (Vectorize, AI),
 `test/asset-cache-audio.spec.ts`; `scripts/audio-library/seed.ts` and `search-eval.ts` in this repo.
 - [x] Seeded rows come back by text, category and duration, keyed by content hash. — proof: AC-3 test — covers AC-3.
 - [x] Hybrid search beats FTS on the 20-query set. — proof: `search-eval.ts` — covers AC-4.
 
 #### Phase 3: Agents search, import and loop the sounds
-**Status:** DONE locally. [MCP draft PR #103](https://github.com/ThreeNativeHQ/threenative-asset-mcp/pull/103).
+**Status:** DONE. [MCP PR #103](https://github.com/ThreeNativeHQ/threenative-asset-mcp/pull/103).
 **Files:** `src/tools/audio.ts` (filters, result fields), `src/threenative/client.ts` (row by id, `.ogg`),
 `tests/audio-library-playback.test.ts`, `docs/audio.md`, `README.md`.
 - [x] Packed MCP search and download work end to end. — proof: `npx vitest run tests/mcp-smoke.test.ts` — covers AC-5.
