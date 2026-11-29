@@ -16,7 +16,7 @@ export function identifyLicense(...evidence: (string | undefined)[]): AssetLicen
   for (const compact of tags) {
     if (/cc0|publicdomainzero/.test(compact)) return "cc0";
     if (/^(cc)?bysa|creativecommonsorglicensesbysa|attributionsharealike/.test(compact)) return "cc-by-sa";
-    if (/^(cc)?by(?:\d+)?$|^creativecommonsorglicensesby|^creativecommonsattribution|^ccattribution/.test(compact)) return "cc-by";
+    if (/^by(?:\d+)?$|^ccby(?:\d|$)|creativecommonsorglicensesby|creativecommonsattribution|ccattribution/.test(compact)) return "cc-by";
     if (/^mit(?:license)?$/.test(compact)) return "mit";
     if (/^(sil)?ofl$|openfontlicense/.test(compact)) return "ofl";
     if (/aigenerated/.test(compact)) return "ai-generated";

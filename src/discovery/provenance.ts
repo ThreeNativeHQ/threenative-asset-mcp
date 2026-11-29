@@ -66,13 +66,13 @@ export async function gameRoot(explicit?: string): Promise<string | undefined> {
   if (explicit === undefined && !(await lstat(join(process.cwd(), ".threenative")).catch(() => null))?.isDirectory()) {
     return undefined;
   }
-  const root = await realpath(resolve(explicit ?? process.cwd()));
-  if (!(await lstat(root)).isDirectory()) throw new Error("The project root must be a directory.");
+  const root = resolve(explicit ?? process.cwd());
+  if (!(await lstat(await realpath(root))).isDirectory()) throw new Error("The project root must be a directory.");
   return root;
 }
 
 export async function gameAssets(root: string): Promise<string> {
-  const assets = join(root, "assets");
+  const assets = join(await realpath(root), "assets");
   await mkdir(assets, { recursive: true, mode: 0o700 });
   const info = await lstat(assets);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Unsafe game asset directory.");
@@ -87,9 +87,13 @@ export function requireWithin(root: string, file: string): void {
 }
 
 export async function requireGameOutput(root: string, output: string): Promise<void> {
-  requireWithin(root, output);
-  let current = root;
-  for (const component of relative(root, output).split(sep)) {
+  const logicalRelative = relative(root, output);
+  const base = logicalRelative === ".." || logicalRelative.startsWith(".." + sep) || isAbsolute(logicalRelative)
+    ? await realpath(root)
+    : root;
+  requireWithin(base, output);
+  let current = base;
+  for (const component of relative(base, output).split(sep)) {
     current = join(current, component);
     const entry = await lstat(current).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
@@ -159,7 +163,7 @@ const creditsUpdates = new Map<string, Promise<void>>();
 
 export async function writeCredits(root: string, lines: readonly string[]): Promise<void> {
   if (!lines.length) return;
-  const path = join(root, "CREDITS.md");
+  const path = join(await realpath(root), "CREDITS.md");
   const previousUpdate = creditsUpdates.get(path);
   const update = (async () => {
     await previousUpdate?.catch(() => undefined);
@@ -188,6 +192,7 @@ export async function writeCredits(root: string, lines: readonly string[]): Prom
 
 export async function writeLicenseSidecars(root: string, files: readonly string[], provenance: Provenance): Promise<string[]> {
   const lines: string[] = [];
+  const canonicalRoot = await realpath(root);
   const { license } = provenance;
   const origin = provenance.origin ??
     (license === "cc0" ? "cc0" : license.startsWith("cc-by") ? "cc-by" :
@@ -198,7 +203,7 @@ export async function writeLicenseSidecars(root: string, files: readonly string[
       (["cc0", "cc-by", "cc-by-sa", "mit", "ofl"].includes(license) ? "yes" : "unknown");
 
   for (const path of files) {
-    requireWithin(root, await realpath(path));
+    requireWithin(canonicalRoot, await realpath(path));
     if (!(await lstat(path)).isFile()) throw new Error("Invalid asset for licence sidecar.");
     const sidecar = {
       schema: "threenative.license/v1",
@@ -222,8 +227,7 @@ export async function writeLicenseSidecars(root: string, files: readonly string[
 }
 
 export async function recordProvenance(root: string, files: readonly string[], provenance: Provenance): Promise<void> {
-  const canonical = await realpath(root);
-  await writeCredits(canonical, await writeLicenseSidecars(canonical, files, provenance));
+  await writeCredits(root, await writeLicenseSidecars(root, files, provenance));
 }
 
 export async function importedFiles(directory: string): Promise<string[]> {
@@ -264,14 +268,30 @@ export async function localProvenance(
 }
 
 export function applyLicenseDocuments(provenance: Provenance, documents: string[]): Provenance {
-  const identified = documents.map((document) => identifyLicense(document));
+  const documentUrls = documents.flatMap((document) =>
+    [...document.matchAll(/https?:\/\/creativecommons\.org\/(?:licenses|publicdomain)\/[a-z0-9.-]+\/\d+(?:\.\d+)?\//giu)]
+      .map(([url]) => url),
+  );
+  const identified = documentUrls.map((url) => identifyLicense(url));
+  for (const document of documents) {
+    // A restrictive title or clause is evidence. Mentions of editorial work or
+    // permission for both commercial and non-commercial use are ordinary prose.
+    if (/\beditorial(?:[-\s]+use)?[-\s]+only\b|\bfor[-\s]+editorial[-\s]+use[-\s]+only\b/iu.test(document)) {
+      identified.push("editorial");
+    } else if (/\b(?:cc[-\s]*)?by[-\s]+nc\b|\battribution[-\s]+non[-\s]?commercial\b|\bnon[-\s]?commercial[-\s]+(?:use[-\s]+)?only\b/iu.test(document)) {
+      identified.push("cc-by-nc");
+    } else if (/\b(?:cc[-\s]*)?by[-\s]+nd\b|\battribution[-\s]+no[-\s]?derivatives\b|\bno derivatives(?: allowed| permitted)\b/iu.test(document)) {
+      identified.push("cc-by-nd");
+    } else {
+      const title = document.split(/\r?\n/u).find((line) => line.trim());
+      const tag = identifyLicense(title);
+      if (!restrictedLicense(tag)) identified.push(tag);
+    }
+  }
   const license = identified.find(restrictedLicense) ??
     (provenance.license === "unknown" ? identified.find((tag) => tag !== "unknown") : provenance.license) ??
     "unknown";
   checkLicense(license, provenance.allowNonCommercial);
-  const documentUrl = documents.flatMap((document) =>
-    [...document.matchAll(/https?:\/\/creativecommons\.org\/(?:licenses|publicdomain)\/[a-z0-9.-]+\/\d+(?:\.\d+)?\//giu)]
-      .map(([url]) => url),
-  ).find((url) => identifyLicense(url) === license);
+  const documentUrl = documentUrls.find((url) => identifyLicense(url) === license);
   return { ...provenance, license, licenseUrl: documentUrl ?? (license === provenance.license ? provenance.licenseUrl : undefined) };
 }

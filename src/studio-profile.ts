@@ -41,7 +41,6 @@ const STRIP_SEARCH_ITEM_KEYS = new Set([
   "nativeId",
   "thumbnailUrl",
   "categoryId",
-  "authors",
   "attributes",
   "downloadReason",
   "files",

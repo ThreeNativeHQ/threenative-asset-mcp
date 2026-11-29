@@ -1,5 +1,5 @@
 import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
-import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import {
@@ -66,7 +66,7 @@ function successResult<T extends Record<string, unknown>>(output: T) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof AssetLicenseError || error instanceof AudioCatalogError ||
+    error instanceof ProvenanceError || error instanceof AssetLicenseError || error instanceof AudioCatalogError ||
     error instanceof AudioInspectError ||
     error instanceof AudioGenerateError
       ? {
@@ -129,6 +129,7 @@ const THREENATIVE_AUDIO = /^threenative-([0-9a-f-]{36})$/u;
 /** PRD-120. A ThreeNative sound as a catalog row: id `threenative-<uuid>`, fetched by audio_download_asset. */
 function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNativeItem) {
   const url = threenative.fileUrl(item);
+  const license = identifyLicense(item.license);
   return {
     id: `threenative-${item.id}`,
     sourceId: "threenative" as const,
@@ -136,9 +137,9 @@ function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNati
     description: item.tier === "public" ? "ThreeNative seeded sound effect." : "A sound from your ThreeNative Studio cache, 0 credits.",
     kind: "sfx" as const,
     tags: item.tags.split(/\s+/u).filter(Boolean).slice(0, 50),
-    license: item.tier === "public" ? item.license : "ThreeNative Studio Terms",
-    commercialUse: true,
-    attributionRequired: false,
+    license: item.license,
+    commercialUse: license === "cc0" || license === "cc-by" || license === "cc-by-sa",
+    attributionRequired: license.startsWith("cc-by"),
     sourcePageUrl: url,
     downloadUrl: url,
     fileName: `${item.id}.wav`,
@@ -223,7 +224,8 @@ export function createAudioDownloadHandler(
       const own = THREENATIVE_AUDIO.exec(input.assetId);
       if (own && threenative) {
         const signal = AbortSignal.timeout(30_000);
-        const item = (await threenative.publicItem(own[1]!, signal)) ?? {
+        const item = (await threenative.publicItem(own[1]!, signal)) ??
+          (await threenative.studioItem(own[1]!, "custom", signal)) ?? {
           author: "ThreeNative Studio",
           hasPreview: false,
           id: own[1]!,

@@ -1,5 +1,5 @@
 import { DirectAssetDownloader, DirectAssetDownloadError } from "../download/direct-asset-downloader.js";
-import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
 import { z } from "zod";
 
@@ -62,7 +62,7 @@ function modelOutput(model: SketchfabModel) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof SketchfabClientError || error instanceof AssetLicenseError || error instanceof DirectAssetDownloadError
+    error instanceof ProvenanceError || error instanceof SketchfabClientError || error instanceof AssetLicenseError || error instanceof DirectAssetDownloadError
       ? {
           code: error.code,
           message: error.message,
@@ -232,10 +232,11 @@ export function createSketchfabGetDownloadsHandler(
         const selected = downloads.find((download) => download.format === input.format);
         if (!selected?.url) throw new SketchfabClientError("SKETCHFAB_UPSTREAM_CHANGED", "Sketchfab does not offer the selected format.");
         const sourceUrl = model.viewerUrl;
+        const extension = input.format === "glb" || input.format === "usdz" ? input.format : "zip";
         saved = await downloader.forDirectory(await gameAssets(root)).download({
           provider: "sketchfab",
           url: selected.url,
-          fileName: `${input.modelId}-${input.format}.zip`,
+          fileName: `${input.modelId}-${input.format}.${extension}`,
           identity: JSON.stringify([input.modelId, input.format, model.license, input.allowNonCommercial === true]),
           reportedSourceUrl: sourceUrl,
           ...(selected.sizeBytes === undefined ? {} : { expectedSize: selected.sizeBytes }),

@@ -516,7 +516,13 @@ describe("packed federated stdio consumer", () => {
     expect((await readdir(archived.directory)).sort()).toEqual([
       "asset.acquisition.json",
       "kenney_chair-kit.zip",
+      "kenney_chair-kit.zip.license.json",
     ]);
+    expect(JSON.parse(await readFile(zipPath + ".license.json", "utf8"))).toMatchObject({
+      schema: "threenative.license/v1", file: "kenney_chair-kit.zip", license: "cc0",
+      commercialUse: "yes", allowNonCommercial: false, author: "Kenney",
+      sourceUrl: "https://kenney.nl/assets/chair-kit",
+    });
     const reader = new ZipReader(new Uint8ArrayReader(await readFile(zipPath)));
     try {
       expect((await reader.getEntries()).map((entry) => entry.filename).sort()).toEqual(

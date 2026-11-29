@@ -1,4 +1,4 @@
-import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import { DirectAssetDownloadError } from "../download/direct-asset-downloader.js";
@@ -28,7 +28,7 @@ function success<T extends Record<string, unknown>>(output: T) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof ItchAssetError || error instanceof DirectAssetDownloadError
+    error instanceof ProvenanceError || error instanceof ItchAssetError || error instanceof DirectAssetDownloadError
       ? {
           code: error.code,
           message: error.message,

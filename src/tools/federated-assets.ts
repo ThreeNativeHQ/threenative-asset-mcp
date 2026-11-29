@@ -1,3 +1,4 @@
+import { ProvenanceError } from "../discovery/provenance.js";
 import { AssetLicenseError } from "../discovery/license.js";
 import type { ServerContext } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -101,11 +102,11 @@ export const AssetDownloadOutputSchema = z.object({
 
 function failure(error: unknown) {
   const known =
-    error instanceof FederationError || error instanceof AssetLicenseError ||
+    error instanceof ProvenanceError || error instanceof FederationError || error instanceof AssetLicenseError ||
     error instanceof AcquisitionError ||
     error instanceof DirectAssetDownloadError;
   const code =
-    error instanceof FederationError || error instanceof DirectAssetDownloadError || error instanceof AssetLicenseError
+    error instanceof ProvenanceError || error instanceof FederationError || error instanceof DirectAssetDownloadError || error instanceof AssetLicenseError
       ? error.code
       : error instanceof z.ZodError
         ? "ASSET_INVALID_INPUT"

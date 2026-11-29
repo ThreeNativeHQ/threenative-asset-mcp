@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
-import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { normalizeListing } from "../fab/normalize.js";
 import type { AssetLookupClient } from "./get-asset.js";
 import { z } from "zod";
@@ -101,7 +101,7 @@ export function createDownloadFreeAssetHandler(
       };
     } catch (error) {
       const safe =
-        error instanceof FabClientError || error instanceof AssetLicenseError
+        error instanceof ProvenanceError || error instanceof FabClientError || error instanceof AssetLicenseError
           ? {
               code: error.code,
               message: error.message,

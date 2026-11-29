@@ -542,12 +542,12 @@ export async function requirePermittedLicense(
     );
   }
   const decision = classifyLicenses(slugs);
+  if (decision.verdict === "allowed") return decision;
   const license = identifyLicense(...slugs.filter((slug) => !/ueonly|unrealengineonly|uenoncommercial|legacy/.test(normalizeLicenseSlug(slug))));
   if (restrictedLicense(license)) {
     checkLicense(license, allowNonCommercial);
     return { ...decision, verdict: "allowed", allowed: [license], reason: `Caller acknowledged the ${license} restriction.` };
   }
-  if (decision.verdict === "allowed") return decision;
   throw new FabCliError(
     decision.verdict === "rejected"
       ? "FABCLI_LICENSE_NOT_PERMITTED"

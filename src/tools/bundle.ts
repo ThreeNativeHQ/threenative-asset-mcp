@@ -1,5 +1,5 @@
 import { ITCH_PACKS } from "../itch/catalog.js";
-import { gameAssets, gameRoot, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { gameAssets, gameRoot, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import { BundleAssetClient, BundleAssetError } from "../bundle/client.js";
@@ -23,7 +23,7 @@ function success<T extends Record<string, unknown>>(output: T) {
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof BundleAssetError || error instanceof ItchAssetError
+    error instanceof ProvenanceError || error instanceof BundleAssetError || error instanceof ItchAssetError
       ? {
           code: error.code,
           message: error.message,

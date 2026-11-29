@@ -1,5 +1,5 @@
 import { AssetLicenseError, checkLicense, identifyLicense } from "../discovery/license.js";
-import { gameAssets, gameRoot, LicenseEvidenceSchema, ProjectRootSchema, recordProvenance } from "../discovery/provenance.js";
+import { gameAssets, gameRoot, LicenseEvidenceSchema, ProjectRootSchema, ProvenanceError, recordProvenance } from "../discovery/provenance.js";
 import { z } from "zod";
 
 import {
@@ -48,7 +48,7 @@ export const DirectAssetDownloadOutputSchema = z.object({
 
 function errorResult(error: unknown) {
   const safe =
-    error instanceof DirectAssetDownloadError || error instanceof AssetLicenseError
+    error instanceof ProvenanceError || error instanceof DirectAssetDownloadError || error instanceof AssetLicenseError
       ? {
           code: error.code,
           message: error.message,

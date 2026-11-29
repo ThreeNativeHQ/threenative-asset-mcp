@@ -69,6 +69,8 @@ it("checks the free Fab entitlement and preserves the Unreal-only restriction", 
     .rejects.toMatchObject({ code: "ASSET_LICENSE_RESTRICTED" });
   await expect(requirePermittedLicense(detailFixture.uid, async () => ["cc-by-nd"], true))
     .resolves.toMatchObject({ verdict: "allowed" });
+  await expect(requirePermittedLicense(detailFixture.uid, async () => ["cc-by-nc", "professional"]))
+    .resolves.toMatchObject({ verdict: "allowed", allowed: ["professional"] });
   await expect(requirePermittedLicense(detailFixture.uid, async () => ["ue-only-non-commercial"], true))
     .rejects.toMatchObject({ code: "FABCLI_LICENSE_NOT_PERMITTED" });
 });
@@ -115,4 +117,61 @@ it("keeps an adjacent source sidecar's restriction and refuses malformed sidecar
     message: expect.stringContaining("asset.unitypackage.license.json"),
   });
   expect(importPackage).not.toHaveBeenCalled();
+});
+
+it("identifies CC BY URLs and qualified names and distinguishes permissive prose from restrictions", async () => {
+  const { identifyLicense } = await import("../src/discovery/license.js");
+  const { applyLicenseDocuments } = await import("../src/discovery/provenance.js");
+  const url = "https://creativecommons.org/licenses/by/4.0/";
+  expect(identifyLicense(url)).toBe("cc-by");
+  expect(identifyLicense("CC BY 4.0 International")).toBe("cc-by");
+  expect(identifyLicense("CC BY 4.0 or Polyfork licence")).toBe("cc-by");
+  const source = { source: "unity", license: "unknown" as const };
+  expect(applyLicenseDocuments(source, [
+    "Free for commercial and non-commercial use in personal, commercial or editorial projects.",
+    `Attribution is required. ${url}`,
+  ])).toMatchObject({ license: "cc-by", licenseUrl: url });
+  expect(() => applyLicenseDocuments(source, ["For editorial use only."]))
+    .toThrow(/editorial/);
+});
+
+it("looks up a Studio audio licence before serving any audio bytes", async ({ onTestFinished }) => {
+  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { AudioCatalogClient } = await import("../src/audio/client.js");
+  const { ThreeNativeCatalogClient } = await import("../src/threenative/client.js");
+  const { createAudioDownloadHandler, createAudioSearchHandler } = await import("../src/tools/audio.js");
+  const id = "44444444-5555-4666-8777-888888888888";
+  const projectRoot = await mkdtemp(join(tmpdir(), "prd-931-studio-audio-"));
+  onTestFinished(() => rm(projectRoot, { recursive: true, force: true }));
+  const fetch = vi.fn<typeof globalThis.fetch>(async (request, init) => {
+    const { pathname } = new URL(String(request));
+    if (pathname.endsWith("catalog.json")) return Response.json({ items: [] });
+    if (pathname.endsWith("/search")) return Response.json({ items: [
+      { id, prompt: "Quiet sigh", tags: "", hasPreview: false, type: "audio", origin: "custom", license: "CC-BY-NC-4.0", provider: "upload" },
+    ] });
+    if (init?.method === "HEAD") return new Response(null, { headers: {
+      "x-tn-format": "wav", "x-tn-license": "CC-BY-NC-4.0",
+    } });
+    return new Response("audio test bytes");
+  });
+  const tn = new ThreeNativeCatalogClient({
+    env: { GATEWAY_URL: "https://gateway.threenative.com/v1", GATEWAY_TOKEN: "w1.session" }, fetch,
+  });
+  const catalog = new AudioCatalogClient({ downloadDir: join(projectRoot, "cache") });
+  const search = await createAudioSearchHandler(catalog, tn)({ source: "threenative", query: "sigh" });
+  expect(search).toMatchObject({ structuredContent: { items: [
+    { id: `threenative-${id}`, license: "CC-BY-NC-4.0", commercialUse: false, attributionRequired: true },
+  ] } });
+  const input = { assetId: `threenative-${id}`, projectRoot, acceptLicense: true as const };
+  const handler = createAudioDownloadHandler(catalog, tn);
+  const denied = await handler(input);
+  expect(JSON.parse(denied.content[0]!.text).code).toBe("ASSET_LICENSE_RESTRICTED");
+  expect(fetch.mock.calls.filter(([request, init]) => String(request).endsWith(id) && init?.method !== "HEAD"))
+    .toHaveLength(0);
+  const allowed = await handler({ ...input, allowNonCommercial: true });
+  if ("isError" in allowed) throw new Error(JSON.stringify(allowed));
+  expect(JSON.parse(await readFile(allowed.structuredContent.path + ".license.json", "utf8")))
+    .toMatchObject({ license: "cc-by-nc", commercialUse: "no", allowNonCommercial: true });
 });

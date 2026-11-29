@@ -140,7 +140,7 @@ it("keeps asset provenance and the credit warning in Studio", async () => {
   const { compactStudioPayload, applyStudioProfileFilter } = await import("../src/studio-profile.js");
   const { McpServer } = await import("@modelcontextprotocol/server");
   const license = { name: "CC BY", url: "https://creativecommons.org/licenses/by/4.0/", evidence: "Credit Ada" };
-  const item = { license, author: "Ada", attribution: "Credit Ada", sourceUrl: "https://example.com/model" };
+  const item = { license, author: "Ada", authors: ["Ada"], attribution: "Credit Ada", sourceUrl: "https://example.com/model" };
   expect(compactStudioPayload("asset_search", { results: [item] })).toEqual({ results: [item] });
   const receipt = { ...item, fetchedAt: "2026-11-28T21:00:00Z" };
   expect(compactStudioPayload("asset_download", { receipt })).toEqual({ receipt });

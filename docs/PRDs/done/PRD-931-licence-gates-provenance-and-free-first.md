@@ -48,7 +48,7 @@ Scan results (2026-11-28, read-only, paths relative to this repo):
 `src/unreal/import-unreal.ts`, `src/unity/import-unity.ts`, `src/threenative/adapter.ts`.
 - [x] The licence enum gains `cc-by-nc`, `cc-by-nd`, `editorial`, `proprietary` and `ai-generated`. Every write
       path refuses NC, ND and editorial with `ASSET_LICENSE_RESTRICTED` unless `allowNonCommercial: true`. Red
-      test first: a Sketchfab CC-BY-NC download succeeds today. proof: `pnpm test tests/license-gates.test.ts` (9 tests passed in the 322-test run).
+      test first: a Sketchfab CC-BY-NC download succeeds today. proof: `pnpm test tests/license-gates.test.ts` (11 tests passed after review, including the Studio audio gate and Fab choice of entitlement).
 - [x] A Studio row with no licence reads `commercialUse: "unknown"`, `attribution: "unknown"`. proof:
       `pnpm exec vitest run tests/threenative-catalog.test.ts` (8 passed in the related 16-test run).
 
@@ -58,9 +58,9 @@ Scan results (2026-11-28, read-only, paths relative to this repo):
 `src/studio-profile.ts`.
 - [x] Every write path puts `<file>.license.json` (licence, author, attribution text, source URL, origin,
       override flag) next to the output in the game and adds one line to the game's `CREDITS.md`. proof:
-      `pnpm test tests/provenance-sidecar.test.ts` (2 tests passed in the 322-test run).
+      `pnpm test tests/provenance-sidecar.test.ts` (4 tests passed after review, including project aliases and malformed sidecars).
 - [x] The Studio profile keeps licence, attribution and source URL, and keeps the "SPENDS" prefix inside the
-      160-character cut. proof: `pnpm test tests/threenative-studio-formats.test.ts` (5 tests passed in the 322-test run).
+      160-character cut. proof: `pnpm test tests/threenative-studio-formats.test.ts` (5 tests passed after review, including list-valued authors).
 
 #### Phase 3: Free first, and the user's own clips
 **Status:** VERIFIED
