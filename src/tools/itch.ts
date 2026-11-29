@@ -10,6 +10,14 @@ export const PackIdSchema = z.enum([
   "quaternius-universal-animation-library-2",
   "brackeys-vfx-bundle",
   "kaykit-platformer",
+  "kaykit-dungeon-pack",
+  "kaykit-adventurers",
+  "kaykit-city-builder-bits",
+  "kaykit-forest",
+  "kaykit-prototype-bits",
+  "quaternius-ultimate-nature",
+  "quaternius-modular-sci-fi-megakit",
+
 ]);
 
 const DownloadEntrySchema = z.object({
