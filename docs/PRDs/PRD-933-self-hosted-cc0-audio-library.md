@@ -97,17 +97,23 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   The test verifies recorded gain and independently decodes the peak. True source clipping and a 32 kbps
   transcode still fail.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
-  audio packs, every row with source URL, author, licence and duration. — proof: the laptop ran
-  `npx tsx scripts/audio-library/ingest.ts --all` and `npx tsx scripts/audio-library/report.ts`. Both exited 0.
-  The ingest checked 51,264 inputs. It accepted 11,263 FSD50K clips, 26 Kenney clips and 8 Tallbeard 2024 Q2
-  loops. All 11,297 files total 951,364,604 bytes and 4,338,048 stored vector dimensions. The report projects
-  $0 in monthly storage cost. An independent manifest check verified the required metadata, unique PCM hashes,
-  and each object's byte length and SHA-256. The FSD50K count fell 7,737 short of the target. FSD50K refusals
-  included 31,324 non-CC0 clips and 8,610 CC0 clips. The first failing check on those CC0 clips was headroom
-  (6,051), spectrum drift (2,409), DC offset (138), silence (8), or duplicate PCM (4).
-  The first retry recovered 4,510 FSD50K clips and verified all 11,297 original accepted hashes. Its audit
-  found 2,255 FSD50K refusals that began with a low-peak warning. The next retry checks quiet audio against
-  the existing RMS silence gate.
+  audio packs, every row with source URL, author, licence and duration.
+  - The initial laptop run, `npx tsx scripts/audio-library/ingest.ts --all`, checked 51,264 inputs and
+    accepted 11,263 FSD50K clips, 26 Kenney clips and eight Tallbeard loops.
+  - Two laptop passes of `npx tsx scripts/audio-library/ingest.ts --retry-refused <baseline-directory>`
+    exited 0. They processed only earlier CC0 refusals and recovered 6,168 FSD50K clips, 25 Kenney clips
+    and one Tallbeard loop. The final count is **17,431 FSD50K**, 51 Kenney and nine Tallbeard clips.
+    FSD50K fell **1,569 short** of the 19,000 target.
+  - `npx tsx scripts/audio-library/report.ts` reported **1,394,072,898 bytes** for 17,491 clips and
+    6,716,544 stored vector dimensions. Projected monthly storage cost is $0. An independent check verified
+    all file sizes and hashes, required metadata, unique PCM hashes, and preservation of the 11,297 original
+    accepted files.
+  - Gain staging attenuated 2,709 recovered clips. Median gain was −1.00 dB and the range was −5.80 to −0.27 dB.
+    The highest peak in a 48-file independent decode sample was 0.9634. The spectrum gate recovered 1,825
+    FSD50K clips from the original spectrum refusals, including 1,501 from the air band.
+  - The 2,442 remaining FSD50K CC0 refusals began with active-band drift (1,223, including 1,213 air),
+    source clipping (863), DC offset (275), decoded peak above 0.98 (68), silence (9), or duplicate PCM (4).
+    Tallbeard still has three duration and four loop seam refusals. There are 31,324 FSD50K licence refusals.
 - [x] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
   by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
   `pnpm test:cf hosting/cloudflare/test/asset-cache` — Evidence: 62 tests passed across seven Miniflare suites. The audio spec seeded three rows and checked FTS, filters, the hash-based R2 path, immutable playback, and takedown. The spec went red before the seed route existed.
@@ -153,20 +159,23 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   air-band refusals after recalibration. Q5 passed 151/200 (8,803,885 bytes). Q6 passed 157/200 (10,382,647
   bytes). It recovered six of the 49 q5 refusals and used 10,028,934 bytes for the 151 files that passed both.
   At the q6 sample's mean accepted size, adding every eligible retry would bring storage to about 1.52 GB.
-  The extra quality recovered only 12% of the q5 refusals, so the retry uses q5.
+  Q6 recovered only 12% of the q5 refusals. After both retries, a separate 200-file sample from the 1,213
+  remaining air refusals passed 0/200 at q5 and 40/200 at q6 (3,327,087 bytes). At that sample's mean
+  accepted size, adding all 1,213 would bring storage to about 1.49 GB. Q6 still recovered only 20%, so
+  the library stays at q5.
 
 ## Execution Phases
 
 #### Phase 1: Ingest builds a clean CC0 manifest locally
-**Status:** The quality gate is recalibrated. A laptop retry will measure AC-2 against the same 19,000 target.
+**Status:** The recalibration and laptop retries finished. AC-2 remains below the 19,000 target.
 **Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
 `tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
 **Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence
 words. Read archives in their own empty directory (untrusted data). Write atomically; a re-run skips known hashes.
-- [x] Licence, quality and cost gates refuse the bad fixtures and pass a good one. — proof:
-  `npm run typecheck` and `npx vitest run tests/audio-library-ingest.test.ts tests/audio-inspection.test.ts` passed. 34 tests passed across both suites. Covers AC-1 and AC-7.
-- [ ] The full run meets the AC-2 minimum count. The laptop report verified 951,364,604 bytes and
-  11,263 FSD50K clips. See AC-2 for the required decision.
+- [x] Licence, quality and cost gates refuse the bad fixtures and pass the clean, full-scale and quiet
+  fixtures. Typecheck and 38 tests passed across the ingest, inspector and playback suites.
+- [ ] The full run meets the AC-2 minimum count. The laptop report verified 1,394,072,898 bytes and
+  17,431 FSD50K clips. See AC-2 for the measured refusals.
 
 #### Phase 2: The Worker stores and searches library rows (live-studio)
 **Status:** DONE locally. [Studio draft PR #358](https://github.com/ThreeNativeHQ/threenative-studio/pull/358).
