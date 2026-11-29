@@ -20,6 +20,7 @@ import { DirectFabTransport } from "../src/fab/direct-transport.js";
 import { createStderrLogger } from "../src/fab/errors.js";
 import { prerequisiteById } from "../scripts/prerequisites.js";
 import { writeProjectFolder } from "./helpers/unity-fixtures.js";
+import { assertPinnedPlaywright, pinnedPlaywrightArgument } from "./helpers/packed-consumer.js";
 import { SHADERS, materialYaml, modelImporter, writeCubeFbx } from "./helpers/unity-models.js";
 import { asset, gameObject, meshFilter, meshRenderer, prefabFile, transform } from "./helpers/unity-prefabs.js";
 
@@ -332,9 +333,12 @@ async function installPackedPackage(): Promise<{
       "--prefix",
       consumerDirectory,
       tarball,
+      // A real game installs the browser it runs; without this npm pulls the newest peer instead.
+      pinnedPlaywrightArgument(),
     ],
     resolve("."),
   );
+  assertPinnedPlaywright(consumerDirectory);
   const command = join(
     consumerDirectory,
     "node_modules",
