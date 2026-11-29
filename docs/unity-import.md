@@ -97,6 +97,10 @@ PNG, JPEG, TIFF, GIF and WebP are decoded with `sharp`. `sharp` cannot read TGA 
 decoder and PSD uses `ag-psd` (MIT). PSD needs a flattened composite (Maximize Compatibility on). BMP, DDS, EXR
 and HDR are not decoded: the slot stays empty and the material carries a warning.
 
+The first PSD import fetches `ag-psd@31.0.3` into `<cache>/threenative-asset-mcp/ag-psd`, where `<cache>` is
+`$XDG_CACHE_HOME` when set and `~/.cache` otherwise; to install it by hand instead, run
+`npm install --no-save --ignore-scripts --prefix "<cache>/threenative-asset-mcp/ag-psd" ag-psd@31.0.3`.
+
 Normal maps and masks stay linear: their bytes are not changed. A colour texture that Unity samples as linear
 (`sRGBTexture: 0`) is re-encoded to sRGB. `flipGreenChannel` is applied to normal maps.
 

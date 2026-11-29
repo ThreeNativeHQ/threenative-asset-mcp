@@ -98,12 +98,23 @@ async function resolveAgPsd(options: IAgPsdOptions & { prefix: string }): Promis
   }
   const { prefix } = options;
   const installed = join(prefix, "node_modules", "ag-psd");
-  const command = `npm install --no-save --prefix ${prefix} ag-psd@${AG_PSD_VERSION}`;
-  if (!existsSync(installed)) {
+  // This string and the error below are for a human to paste: the prefix is quoted so a path with
+  // a space works, and `--ignore-scripts` keeps the fetched copy from running install hooks.
+  const command = `npm install --no-save --ignore-scripts --prefix "${prefix}" ag-psd@${AG_PSD_VERSION}`;
+  // A folder is not an install: a half-finished fetch leaves `node_modules/ag-psd` without its
+  // package.json, and treating that as done would fail every later import until someone cleaned it.
+  if (!existsSync(join(installed, "package.json"))) {
     const platform = options.platform ?? process.platform;
     // Windows starts a `.cmd` shim through a shell, never directly, and a shell needs its spaces quoted.
     const shell = platform === "win32";
-    const args = ["install", "--no-save", "--prefix", prefix, `ag-psd@${AG_PSD_VERSION}`];
+    const args = [
+      "install",
+      "--no-save",
+      "--ignore-scripts",
+      "--prefix",
+      prefix,
+      `ag-psd@${AG_PSD_VERSION}`,
+    ];
     try {
       await (options.runCommand ?? execFileAsync)("npm", shell ? args.map(shellArgument) : args, {
         shell,
