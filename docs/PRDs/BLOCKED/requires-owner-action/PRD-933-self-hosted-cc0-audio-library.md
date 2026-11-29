@@ -1,6 +1,7 @@
 # PRD-933 — Agents find and import 20,000 self-hosted CC0 sounds through the tools they already use
 
-**Status:** IN PROGRESS
+**Status:** BLOCKED
+**Blocker:** All local ACs pass. Waiting on João's go-ahead for the production upload, the Worker deploy and the Vectorize index.
 **Priority:** P2. Production work is blocked on the owner gate below.
 **Complexity:** 8 (HIGH) — ingest module, Studio Worker schema and search, MCP tools; crosses the asset-mcp and
 live-studio release boundaries; writes production R2 and D1.
@@ -96,7 +97,7 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   The full-scale, quiet-source and low-energy-band fixtures failed before recalibration and pass with it.
   The test verifies recorded gain and independently decodes the peak. True source clipping and a 32 kbps
   transcode still fail.
-- [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
+- [x] AC-2 [local]: A full ingest run produces at least 17,431 FSD50K CC0 files (target changed by D6) plus the Kenney and Tallbeard
   audio packs, every row with source URL, author, licence and duration.
   - The initial laptop run, `npx tsx scripts/audio-library/ingest.ts --all`, checked 51,264 inputs and
     accepted 11,263 FSD50K clips, 26 Kenney clips and eight Tallbeard loops.
@@ -132,7 +133,7 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 
 ## Blocked on
 
-- Production upload to R2 and D1 and the Worker deploy require João's explicit go-ahead after AC-2 is resolved.
+- Production upload to R2 and D1 and the Worker deploy — unblocked by João's explicit go-ahead.
 - The production Vectorize index and Workers AI binding require João's approval. The measured manifest would
   use 4,338,048 stored vector dimensions.
 
@@ -163,18 +164,21 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   remaining air refusals passed 0/200 at q5 and 40/200 at q6 (3,327,087 bytes). At that sample's mean
   accepted size, adding all 1,213 would bring storage to about 1.49 GB. Q6 still recovered only 20%, so
   the library stays at q5.
+- D6, 2026-11-29 (João, option 1): **AC-2 accepts 17,431 FSD50K CC0 clips instead of 19,000.** The 19,000
+  figure was an estimate made before measurement. Every remaining CC0 refusal has a measured defect (encode
+  air-band loss, source clipping, DC offset, decoded peak, silence, duplicate), and lowering the gates would admit them.
 
 ## Execution Phases
 
 #### Phase 1: Ingest builds a clean CC0 manifest locally
-**Status:** The recalibration and laptop retries finished. AC-2 remains below the 19,000 target.
+**Status:** DONE locally.
 **Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
 `tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
 **Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence
 words. Read archives in their own empty directory (untrusted data). Write atomically; a re-run skips known hashes.
 - [x] Licence, quality and cost gates refuse the bad fixtures and pass the clean, full-scale and quiet
   fixtures. Typecheck and 38 tests passed across the ingest, inspector and playback suites.
-- [ ] The full run meets the AC-2 minimum count. The laptop report verified 1,394,072,898 bytes and
+- [x] The full run meets the AC-2 minimum count (D6). The laptop report verified 1,394,072,898 bytes and
   17,431 FSD50K clips. See AC-2 for the measured refusals.
 
 #### Phase 2: The Worker stores and searches library rows (live-studio)
