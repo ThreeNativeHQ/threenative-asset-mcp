@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DirectAssetDownloader } from "../src/download/direct-asset-downloader.js";
 import { ItchAssetClient } from "../src/itch/client.js";
+import { ITCH_PACKS } from "../src/itch/catalog.js";
 import {
+  PackIdSchema,
   createItchDownloadHandler,
   createItchListDownloadsHandler,
 } from "../src/tools/itch.js";
@@ -27,9 +29,9 @@ async function temporaryDirectory(): Promise<string> {
   return directory;
 }
 
-function fixture() {
+function fixture(page = "https://brackeysgames.itch.io/brackeys-vfx-bundle") {
   const signedPage =
-    "https://brackeysgames.itch.io/brackeys-vfx-bundle/download/signed-page-token";
+    `${page}/download/signed-page-token`;
   const signedFile =
     "https://itchio-mirror.0123456789abcdef.r2.cloudflarestorage.com/upload2/game/4191627/16114075?X-Amz-Signature=test";
   const html = `
@@ -64,6 +66,10 @@ function fixture() {
 }
 
 describe("curated itch.io downloads", () => {
+  it("accepts exactly the catalog pack IDs", () => {
+    expect(PackIdSchema.options).toEqual(ITCH_PACKS.map((pack) => pack.id));
+  });
+
   it("lists no-account downloads without exposing the signed page token", async () => {
     const { fetch, signedPage } = fixture();
     const client = new ItchAssetClient({
@@ -122,6 +128,20 @@ describe("curated itch.io downloads", () => {
     expect(await readFile(result.structuredContent.path)).toEqual(
       Buffer.from([80, 75, 3, 4, 9]),
     );
+  });
+
+  it("downloads a new catalog pack through the mocked handler", async () => {
+    const { fetch } = fixture("https://kaylousberg.itch.io/prototype-bits");
+    const directory = await temporaryDirectory();
+    const client = new ItchAssetClient({ fetch, downloader: new DirectAssetDownloader({ fetch, downloadDir: directory }) });
+    const result = await createItchDownloadHandler(client)({
+      packId: "kaykit-prototype-bits", uploadId: "16114075", acceptLicense: true,
+    });
+    if ("isError" in result) throw new Error(JSON.stringify(result));
+    expect(result.structuredContent).toMatchObject({
+      packId: "kaykit-prototype-bits", sourcePageUrl: "https://kaylousberg.itch.io/prototype-bits", sizeBytes: 5,
+    });
+    expect(await readFile(result.structuredContent.path)).toEqual(Buffer.from([80, 75, 3, 4, 9]));
   });
 
   it("rejects upload IDs not present on the freshly resolved page", async () => {
