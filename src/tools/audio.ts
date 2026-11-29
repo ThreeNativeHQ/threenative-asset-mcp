@@ -38,6 +38,7 @@ const AudioSourceSchema = z.object({
   caution: z.string().max(1_000).optional(),
 });
 
+const KnownFlagSchema = z.union([z.boolean(), z.literal("unknown")]);
 const AudioAssetSchema = z.object({
   id: z.string().max(200),
   sourceId: AudioSourceIdSchema,
@@ -46,8 +47,8 @@ const AudioAssetSchema = z.object({
   kind: AudioKindSchema,
   tags: z.array(z.string().max(100)).max(50),
   license: z.string().max(500),
-  commercialUse: z.boolean(),
-  attributionRequired: z.boolean(),
+  commercialUse: KnownFlagSchema,
+  attributionRequired: KnownFlagSchema,
   attributionText: z.string().max(1_000).optional(),
   sourcePageUrl: z.url().max(2_048),
   downloadUrl: z.url().max(2_048),
@@ -137,9 +138,9 @@ function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNati
     description: item.tier === "public" ? "ThreeNative seeded sound effect." : "A sound from your ThreeNative Studio cache, 0 credits.",
     kind: "sfx" as const,
     tags: item.tags.split(/\s+/u).filter(Boolean).slice(0, 50),
-    license: item.license,
-    commercialUse: license === "cc0" || license === "cc-by" || license === "cc-by-sa",
-    attributionRequired: license.startsWith("cc-by"),
+    license: item.license === "ThreeNative Studio asset cache" ? "unknown" : item.license,
+    commercialUse: license === "unknown" ? "unknown" as const : ["cc0", "cc-by", "cc-by-sa", "mit", "ofl"].includes(license),
+    attributionRequired: license === "unknown" ? "unknown" as const : license.startsWith("cc-by"),
     sourcePageUrl: url,
     downloadUrl: url,
     fileName: `${item.id}.wav`,
@@ -207,7 +208,7 @@ export const AudioDownloadOutputSchema = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   alreadyExisted: z.boolean(),
   license: z.string().max(500),
-  attributionRequired: z.boolean(),
+  attributionRequired: KnownFlagSchema,
   attributionText: z.string().max(1_000).optional(),
   sourcePageUrl: z.url().max(2_048),
 });
@@ -229,7 +230,7 @@ export function createAudioDownloadHandler(
           author: "ThreeNative Studio",
           hasPreview: false,
           id: own[1]!,
-          license: "ThreeNative Studio Terms",
+          license: "unknown",
           origin: "custom" as const,
           prompt: input.assetId,
           tags: "",
@@ -248,8 +249,8 @@ export function createAudioDownloadHandler(
             ...saved,
             assetId: input.assetId,
             sourceId: "threenative",
-            license: item.license,
-            attributionRequired: license.startsWith("cc-by"),
+            license: item.license === "ThreeNative Studio asset cache" ? "unknown" : item.license,
+            attributionRequired: license === "unknown" ? "unknown" : license.startsWith("cc-by"),
             sourcePageUrl: threenative.fileUrl(item),
           }),
         );

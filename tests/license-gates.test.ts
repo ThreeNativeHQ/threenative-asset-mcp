@@ -150,6 +150,7 @@ it("looks up a Studio audio licence before serving any audio bytes", async ({ on
     if (pathname.endsWith("catalog.json")) return Response.json({ items: [] });
     if (pathname.endsWith("/search")) return Response.json({ items: [
       { id, prompt: "Quiet sigh", tags: "", hasPreview: false, type: "audio", origin: "custom", license: "CC-BY-NC-4.0", provider: "upload" },
+      { id: "55555555-6666-4777-8888-999999999999", prompt: "Unlabelled sigh", tags: "", hasPreview: false, type: "audio", origin: "custom", provider: "upload" },
     ] });
     if (init?.method === "HEAD") return new Response(null, { headers: {
       "x-tn-format": "wav", "x-tn-license": "CC-BY-NC-4.0",
@@ -163,6 +164,7 @@ it("looks up a Studio audio licence before serving any audio bytes", async ({ on
   const search = await createAudioSearchHandler(catalog, tn)({ source: "threenative", query: "sigh" });
   expect(search).toMatchObject({ structuredContent: { items: [
     { id: `threenative-${id}`, license: "CC-BY-NC-4.0", commercialUse: false, attributionRequired: true },
+    { license: "unknown", commercialUse: "unknown", attributionRequired: "unknown" },
   ] } });
   const input = { assetId: `threenative-${id}`, projectRoot, acceptLicense: true as const };
   const handler = createAudioDownloadHandler(catalog, tn);

@@ -270,7 +270,7 @@ export class BundleAssetClient {
     uploadId: string;
     entryPath?: string;
     animationName: string;
-  }) {
+  }, destination = this.downloadDir) {
     const selectedPath =
       input.entryPath ?? (await this.selectAggregateGlb(input.packId, input.uploadId));
     const aggregate = await this.readEntry({ ...input, entryPath: selectedPath });
@@ -291,7 +291,7 @@ export class BundleAssetClient {
     this.retainAnimationOnly(document, selected);
     const output = await this.io.writeBinary(document);
     const outputPath = contained(
-      this.downloadDir,
+      destination,
       "bundles",
       input.packId,
       input.uploadId,
@@ -299,7 +299,7 @@ export class BundleAssetClient {
       sourceHash(selectedPath),
       `${safeFileName(selected.getName() || `animation-${animations.indexOf(selected)}`)}.glb`,
     );
-    await requireGameOutput(resolve(this.downloadDir), dirname(outputPath));
+    await requireGameOutput(resolve(destination), dirname(outputPath));
     const alreadyExisted = await publishBytes(outputPath, output);
     return {
       path: outputPath,

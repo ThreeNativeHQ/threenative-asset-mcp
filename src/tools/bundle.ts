@@ -225,14 +225,13 @@ export function createBundleDownloadAnimationHandler(client: BundleAssetClient) 
     try {
       const input = BundleDownloadAnimationInputSchema.parse(raw);
       const root = await gameRoot(input.projectRoot);
-      const storage = root ? client.forDirectory(await gameAssets(root)) : client;
-      const result = await storage.downloadAnimation({
+      const result = await client.downloadAnimation({
         packId: input.packId,
         uploadId: input.uploadId,
         animationName: input.animationName,
         ...(input.entryPath ? { entryPath: input.entryPath } : {}),
-      });
-      await recordBundleLicense(root ?? storage.directory, input, result.path);
+      }, root ? await gameAssets(root) : undefined);
+      await recordBundleLicense(root ?? client.directory, input, result.path);
       return success(
         BundleDownloadAnimationOutputSchema.parse({
           packId: input.packId,
