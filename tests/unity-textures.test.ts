@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { writePsd } from "ag-psd";
@@ -14,6 +14,7 @@ import {
   encodePng,
   limitTextureSize,
   heightToNormal,
+  loadAgPsd,
   renderRecipe,
 } from "../src/unity/textures.js";
 import { scratchDirectory } from "./helpers/unity-fixtures.js";
@@ -115,6 +116,43 @@ describe("texture file formats", () => {
     const psd = join(directory, "e");
     await writeFile(psd, Buffer.concat([Buffer.from("8BPS"), Buffer.from([0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 0, 8, 0, 3])]));
     await expect(decodeTexture(psd, "Assets/T/e.psd")).rejects.toBeInstanceOf(UnityTextureError);
+  });
+});
+
+describe("ag-psd is fetched on the first PSD import (PRD-942)", () => {
+  const absent = () => Promise.reject(new Error("ag-psd is not installed"));
+
+  it("installs the pinned copy into the cache once and loads it from there", async () => {
+    const prefix = await scratchDirectory("ag-psd-");
+    const commands: string[][] = [];
+    // Stand in for a successful `npm install`: the package appears under the prefix, which is the
+    // only thing the loader reads from disk before requiring it.
+    const runCommand = (async (_file: string, args: string[]) => {
+      commands.push(args);
+      await symlink(join(process.cwd(), "node_modules"), join(prefix, "node_modules"), "dir");
+      return { stderr: "", stdout: "" };
+    }) as unknown as Parameters<typeof loadAgPsd>[0] extends { runCommand?: infer R } ? R : never;
+    const loaded = await loadAgPsd({ importInstalled: absent, prefix, runCommand });
+    expect(commands).toEqual([["install", "--no-save", "--prefix", prefix, "ag-psd@31.0.3"]]);
+    expect(typeof loaded.readPsd).toBe("function");
+    // A second import reuses the fetched copy: the cache is the check, not a process-memory flag.
+    expect(typeof (await loadAgPsd({ importInstalled: absent, prefix, runCommand })).readPsd).toBe("function");
+    expect(commands).toHaveLength(1);
+  });
+
+  it("names ag-psd and the exact install command when the fetch fails", async () => {
+    const prefix = "/nonexistent/threenative-asset-mcp/ag-psd";
+    await expect(
+      loadAgPsd({
+        importInstalled: absent,
+        prefix,
+        runCommand: (async () => {
+          throw new Error("npm ERR! network");
+        }) as never,
+      }),
+    ).rejects.toThrow(
+      `PSD import needs ag-psd and fetching it failed (npm ERR! network). Run \`npm install --no-save --prefix ${prefix} ag-psd@31.0.3\` once, then import the Unity project again.`,
+    );
   });
 });
 
