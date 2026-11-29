@@ -217,6 +217,12 @@ No transfer/signed URLs or credentials enter the new public plan or receipt.
 Archives stay archives with `requiresExtraction: true`; runtime readiness is
 `unverified`. Acquiring originals does not change or adopt assets into a project.
 
+Search the `animation-library` provider for individual CC0 motions by clip name,
+library or variant. Each result has a donor URL. Use its asset ID with `asset_get`
+and `asset_download` to acquire a SHA-256-verified GLB, or pass the detail's
+`providerDetails.clipId` and `selectedVariant` to `asset_retarget_animations`.
+Whole Quaternius and KayKit packs remain available through the itch tools.
+
 Kenney 3D packs are enabled by default; `ASSET_ENABLE_KENNEY=0` disables the
 generic adapter. Each query uses one official listing page and at most three
 item detail checks,

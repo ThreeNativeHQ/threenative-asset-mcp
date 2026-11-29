@@ -113,6 +113,8 @@ interface PinnedCatalogShape {
 
 const PINNED_CATALOG = pinnedCatalog as PinnedCatalogShape;
 
+export const PINNED_CLIPS: readonly PinnedCatalogClip[] = PINNED_CATALOG.clips;
+
 export const PINNED_CATALOG_VERSION = PINNED_CATALOG.exporterVersion;
 
 export function pinnedDonorFor(
@@ -120,7 +122,7 @@ export function pinnedDonorFor(
   variant: RigLibraryVariant,
 ): PinnedCatalogClip | null {
   return (
-    PINNED_CATALOG.clips.find((clip) => clip.id === id && clip.variant === variant) ?? null
+    PINNED_CLIPS.find((clip) => clip.id === id && clip.variant === variant) ?? null
   );
 }
 
