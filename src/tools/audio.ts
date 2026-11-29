@@ -60,7 +60,7 @@ const AudioAssetSchema = z.object({
   previewUrl: z.url().optional(),
   sizeBytes: z.number().int().nonnegative().optional(),
   directDownload: z.literal(true),
-  redistributionAllowed: z.literal(false),
+  redistributionAllowed: z.boolean(),
 });
 
 function successResult<T extends Record<string, unknown>>(output: T) {
@@ -162,7 +162,7 @@ function threenativeAudio(threenative: ThreeNativeCatalogClient, item: ThreeNati
       loop: audio.loop, previewUrl: url, sizeBytes: audio.byteSize, attributionText: audio.attribution.slice(0, 1_000),
     }),
     directDownload: true as const,
-    redistributionAllowed: false as const,
+    redistributionAllowed: audio !== undefined && license === "cc0",
   };
 }
 

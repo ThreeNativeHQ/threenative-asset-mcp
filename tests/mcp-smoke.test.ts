@@ -491,6 +491,7 @@ describeWithTools(["ffmpeg"], "packed audio library", () => {
     expect(found).toMatchObject({ result: { structuredContent: { items: [{
       id: assetId, category: ["Footsteps"], durationSeconds: 1, channels: 1, loop: true,
       previewUrl: `https://gateway.threenative.com${route}`, fileName: filename + ".ogg",
+      redistributionAllowed: true,
     }] } } });
     const saved = await callTool(child, 3, "audio_download_asset", { assetId, acceptLicense: true, projectRoot: cwd });
     const path = join(cwd, "assets", "threenative", filename + ".ogg");
