@@ -146,6 +146,15 @@ Refresh the catalog after each package release:
 `npx tsx scripts/gen-procedural-catalog.ts <path to packages/procedural-environment>`. The JSON
 records the package version it came from. Add a search word the names lack to `ALIASES` in that script.
 
+## Unity Labs VFX flipbooks
+
+`asset_search` finds Unity Labs fire, smoke and explosion atlases as textures. Results show the
+row/column grid and frame count; `asset_get` plans a pinned lossless WebP and `asset_download`
+checks its SHA-256 after the caller accepts the CC0 terms. Unity's [original release](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks)
+provides the source sheets and CC0 statement. The atlases are published as release assets, not
+vendored in this repository. To rebuild them from the official flipbook ZIPs, run
+`npx tsx scripts/pack-vfx-flipbooks.ts <zip-directory> <output-directory>`; `--verify` checks the
+published files against the catalog pins. The script also emits KTX2 files when `toktx` is installed.
 
 ## Pinned animation library
 

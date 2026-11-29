@@ -79,6 +79,7 @@ export function validateFiles(detail: AssetDetail): void {
       polyfork: ["polyfork.dev"],
       abo: [ABO_HOST],
       kenney: ["kenney.nl"],
+      "unity-labs-vfx": ["github.com"],
       threenative: new ThreeNativeCatalogClient().hosts(),
     };
     const allowed = detail.asset.provider === "animation-library"

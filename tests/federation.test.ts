@@ -342,3 +342,20 @@ describe("server-held acquisition plans", () => {
     expect(await readdir(join(interrupted.root, "acquisitions"))).toEqual([]);
   });
 });
+
+describe("unity-labs-vfx pinned acquisition", () => {
+  it("accepts matching atlas bytes and rejects a changed SHA-256", async () => {
+    const d = detail();
+    d.asset = { ...asset("unity-labs-vfx", "explosion00"), type: "texture", sourceUrl: "https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks" };
+    d.files = [{ id: "atlas", path: "explosion00.webp", role: "texture", url: "https://github.com/ThreeNativeHQ/threenative-asset-mcp/releases/download/vfx-flipbooks-v1/explosion00.webp", metadata: { sha256: createHash("sha256").update("png").digest("hex") } }];
+    const f = await fixture([adapter("unity-labs-vfx", d)]);
+    const good = await f.federation.get({ assetId: "unity-labs-vfx:explosion00" });
+    const acquired = await f.federation.download({ planToken: good.plan!.planToken, acceptLicense: true });
+    expect(await readFile(join(acquired.directory, "explosion00.webp"), "utf8")).toBe("png");
+    const badDetail = structuredClone(d);
+    badDetail.files[0]!.metadata!.sha256 = "0".repeat(64);
+    const bad = await fixture([adapter("unity-labs-vfx", badDetail)]);
+    const plan = await bad.federation.get({ assetId: "unity-labs-vfx:explosion00" });
+    await expect(bad.federation.download({ planToken: plan.plan!.planToken, acceptLicense: true })).rejects.toThrow(/hash mismatch/i);
+  });
+});

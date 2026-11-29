@@ -1,0 +1,298 @@
+[
+  {
+    "id": "candlesmoke01",
+    "columns": 20,
+    "rows": 4,
+    "frames": 80,
+    "file": "candlesmoke01.webp",
+    "sha256": "9302a25f80d1c1fe3275aee42e6f592081c48334ce01ace87945f9bdcfae67a3"
+  },
+  {
+    "id": "cloud01",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "cloud01.webp",
+    "sha256": "c553e06ea513ee16a1c1f58a70c1f81645f370f3b4631e244bb979f796994b70"
+  },
+  {
+    "id": "cloud02",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "cloud02.webp",
+    "sha256": "c10d60eb2f744d151af6650eeb0cef0850b73e182a2e23bf5d326dbb467dbeda"
+  },
+  {
+    "id": "cloud03",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "cloud03.webp",
+    "sha256": "3234499936e16dddc43d3675c19cd4b419c131ae58aed810c812b1cc256b9bbf"
+  },
+  {
+    "id": "cloud04",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "cloud04.webp",
+    "sha256": "c8610a2049d6ff551c5146ec0ee95bc461cd7a92bd6f957e497332b5e2e4a617"
+  },
+  {
+    "id": "discsmoke01",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "discsmoke01.webp",
+    "sha256": "f120a5cca9613e42fdc5bb6886700586896d09e90f7e355b817606b555079ef7"
+  },
+  {
+    "id": "explosion00",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion00.webp",
+    "sha256": "3c996b43604f8e432bdf81c1afde1dd5a460e80066fb954c0ab40b48a363a8c3"
+  },
+  {
+    "id": "explosion01",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion01.webp",
+    "sha256": "397da5a3901f6f576ac07a84533ed2d86023d4baf55362d380d25ca12691c88d"
+  },
+  {
+    "id": "explosion01-light",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion01-light.webp",
+    "sha256": "6f7bbb201492d2e311074a3c561b22e455a5e0735d08f0c31b7d364d3eaad626"
+  },
+  {
+    "id": "explosion01-light-nofire",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion01-light-nofire.webp",
+    "sha256": "4b4a5bd0dbe5d2736df9f0f712f3bc26696db7346c4d2b7c8efa81edf64ed102"
+  },
+  {
+    "id": "explosion01-nofire",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion01-nofire.webp",
+    "sha256": "a87d26d0c71860a11648dbf657654cdd8d4adc1ee17c0a61fd5a0531afa4b5de"
+  },
+  {
+    "id": "explosion02",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion02.webp",
+    "sha256": "07a70b897af520851e0e5980a38cd364ce845a15667bd113a038907a098057ab"
+  },
+  {
+    "id": "explosion02hd",
+    "columns": 5,
+    "rows": 5,
+    "frames": 25,
+    "file": "explosion02hd.webp",
+    "sha256": "ee916f2e5713478bad57b9b424117ef6dc1ffdc94570a1af962b0644f799a109"
+  },
+  {
+    "id": "fireball01",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball01.webp",
+    "sha256": "c6f7ec80d35ddff116616ad7f9d1fe3be00d3b68c1ff82a307d3976e767794c2"
+  },
+  {
+    "id": "fireball01-temperature",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball01-temperature.webp",
+    "sha256": "991effce9c21904982bbd5b5acd786802a813b20d070d6a5dfef0d3aa4cddfc8"
+  },
+  {
+    "id": "fireball02",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball02.webp",
+    "sha256": "e7636a472c195b9f97a2abaa38edc2ed9e44fe1861506abc7f43f42f592454f7"
+  },
+  {
+    "id": "fireball02-temperature",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball02-temperature.webp",
+    "sha256": "07398881d530883093770ee04576e21da30651fc5a50c6c01d6d54415b846753"
+  },
+  {
+    "id": "fireball03",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball03.webp",
+    "sha256": "ba264da7c04587983e196e252a683c0f8088081c9ea7dae2656edcd3f16300ad"
+  },
+  {
+    "id": "fireball03-temperature",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball03-temperature.webp",
+    "sha256": "77646becb3e161350362eb5380f049a2afcf25d5352ec76b88485c723802504f"
+  },
+  {
+    "id": "fireball04",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball04.webp",
+    "sha256": "698eb14d6b73bba2ca7545866ddae8661da9609af528413fb1461fc93c12d8f3"
+  },
+  {
+    "id": "fireball04-temperature",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "fireball04-temperature.webp",
+    "sha256": "a22a4f3498720a7e6951f207da192aa674c54ee6510c1e910fb09c9df97ea859"
+  },
+  {
+    "id": "flame02",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "flame02.webp",
+    "sha256": "a3f5b64ea94f3f2eadb87933b207e49097c7d485dbeed2ae9bc87cc3e2806def"
+  },
+  {
+    "id": "flame02-temperature",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "flame02-temperature.webp",
+    "sha256": "5e26b59599193e92ac894816bcf98d423d1ec017e7fdcbb620a705e52d674448"
+  },
+  {
+    "id": "flame03",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "flame03.webp",
+    "sha256": "56bf10b359746fc770c5d4c628448499e23e75062af68e938dbdc2e2a5a0e458"
+  },
+  {
+    "id": "flame03-hollow",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "flame03-hollow.webp",
+    "sha256": "4a1f7bd572ab61663cbd2ab5e0f7293ce1f33eff908557f76ab76012932bb753"
+  },
+  {
+    "id": "flame03-hollow-temperature",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "flame03-hollow-temperature.webp",
+    "sha256": "c2ff10ee328808eedfa61c398fb186405beaa05b9cba6639711dd378f64dc52b"
+  },
+  {
+    "id": "flame03-temperature",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "flame03-temperature.webp",
+    "sha256": "079c984e14072cc1aca236c7d75b59e95bac7596ad4ea752e5af99a39aa0919b"
+  },
+  {
+    "id": "smallflame01",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "smallflame01.webp",
+    "sha256": "fce4471a0bf06dc1ac87b132af33f89e8dd25ef31fcadca699fca09d809ada3f"
+  },
+  {
+    "id": "smallflame01-mini",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "smallflame01-mini.webp",
+    "sha256": "6b221a0757fa936b0bb4d837fe646bcca3b8423d93d47664d8e7032f584070b0"
+  },
+  {
+    "id": "smallflame01-mini-temperature",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "smallflame01-mini-temperature.webp",
+    "sha256": "6c008c93e1515bf4a587e5d4459f9ad6dc8f84b53f4b6cf49eb968ef55863fe1"
+  },
+  {
+    "id": "smallflame01-smaller",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "smallflame01-smaller.webp",
+    "sha256": "9277a8305953d5be12a66dc8790e9410cf851925327fa3e92710b622c3df0e0f"
+  },
+  {
+    "id": "smallflame01-smaller-temperature",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "smallflame01-smaller-temperature.webp",
+    "sha256": "ad1c3776220cb183d31843562c5e912337889b9a0456dc74ca7a895a7ba12a68"
+  },
+  {
+    "id": "smallflame01-temperature",
+    "columns": 16,
+    "rows": 4,
+    "frames": 64,
+    "file": "smallflame01-temperature.webp",
+    "sha256": "244ba4251f0759cfbada57b5e6a8d1c6b0ea35109c868979ecdcf434a4d7c183"
+  },
+  {
+    "id": "wispysmoke01",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "wispysmoke01.webp",
+    "sha256": "ddc50a75eced18c1e90b97bc0b9fa082f9adec8d88c94ab04ff074d6d3598c5d"
+  },
+  {
+    "id": "wispysmoke02",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "wispysmoke02.webp",
+    "sha256": "b970d28865d48b6fdc0d167ecb7ae9ace06475f4048fa6e7ba69036622dade67"
+  },
+  {
+    "id": "wispysmoke03",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "wispysmoke03.webp",
+    "sha256": "154c5400dda2636491a1f484778175946cfe76de5fd6e752f453504f48fd5f0a"
+  },
+  {
+    "id": "wispysmoke03b",
+    "columns": 8,
+    "rows": 8,
+    "frames": 64,
+    "file": "wispysmoke03b.webp",
+    "sha256": "1f358bce2c6267346921bd23f44edb067626dbcb8bfd9d88f84645c6d23145a6"
+  }
+]
