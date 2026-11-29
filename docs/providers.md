@@ -85,6 +85,26 @@ the free mesh files. HD editions need Pro. When a product lets its users pick
 these models, credit Polyfork as their source there and fetch each model on use
 rather than the catalogue in bulk. See <https://polyfork.dev/licensing>.
 
+## Amazon Berkeley Objects
+
+Use `asset_search` with `providers: ["abo"]`, then `asset_get` and
+`asset_download`. The search index includes reviewed chairs selected from the
+official [ABO dataset](https://amazon-berkeley-objects.s3.amazonaws.com/index.html).
+Each acquisition fetches the original self-contained GLB from Amazon S3 and
+checks its SHA-256 before publishing it. The licence sidecar credits Amazon.com
+and the dataset authors under CC BY 4.0. Indicate any changes when you share the
+asset.
+
+Refresh the chair index with `npx tsx scripts/curate-index.ts abo --category chair --limit 50`.
+The script checks GLB structure, scale, triangle counts and embedded texture
+dimensions and renders four views. Review the local sheets in
+`~/Downloads/prd-942-abo-curation/` and save the completed template as
+`verdicts.json`. Score 5 for clean, detailed, game-ready geometry and materials,
+4 for minor visual issues, 3 for noticeable defects, 2 for major defects and 1
+for unusable models. Record visible logos or marks under `branding` and describe
+defects. Run `npx tsx scripts/curate-index.ts abo finalize` to write the approved
+index. Keep the GLBs, sheets and rejection logs out of Git.
+
 ## Other provider behavior
 
 ambientCG uses its anonymous, read-only v3 API. Its files are CC0 and its API
