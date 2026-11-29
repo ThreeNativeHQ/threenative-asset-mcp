@@ -1006,3 +1006,31 @@ describe("abo provider in the packed MCP", () => {
     await stopServer(child);
   }, 120_000);
 });
+
+describe("3dassets provider in the packed MCP", () => {
+  it("finds and downloads an approved CC0 crate", async () => {
+    const packed = await installPackedPackage();
+    const downloadDir = await mkdtemp(join(tmpdir(), "3dassets-smoke-"));
+    temporaryDirectories.push(downloadDir);
+    const { child } = await startInitializedServer({ ...packed, environment: { ASSET_DOWNLOAD_DIR: downloadDir } });
+    const search = (await callTool(child, 2, "asset_search", { query: "crate", providers: ["3dassets"] })) as {
+      result: { structuredContent: { results: Array<{ provider: string; assetId: string; sourceUrl: string; license: unknown }> } };
+    };
+    const asset = search.result.structuredContent.results.find(({ provider }) => provider === "3dassets");
+    expect(asset?.sourceUrl).toMatch(/^https:\/\/3dassets\.dev\/assets\//u);
+    expect(asset?.license).toMatchObject({ name: "CC0 1.0", commercialUse: "yes", attributionRequired: "no" });
+    const detail = (await callTool(child, 3, "asset_get", { assetId: asset!.assetId })) as {
+      result: { structuredContent: { plan: { planToken: string; files: Array<{ metadata: { sha256: string } }> } } };
+    };
+    const plan = detail.result.structuredContent.plan;
+    const download = (await callTool(child, 4, "asset_download", { planToken: plan.planToken, acceptLicense: true }, 60_000)) as {
+      result: { structuredContent: { directory: string; files: Array<{ path: string; sha256: string }> } };
+    };
+    const { directory, files } = download.result.structuredContent;
+    const file = join(directory, files[0]!.path);
+    expect(files[0]?.sha256).toBe(plan.files[0]?.metadata.sha256);
+    expect(createHash("sha256").update(readFileSync(file)).digest("hex")).toBe(files[0]!.sha256);
+    expect(JSON.parse(readFileSync(file + ".license.json", "utf8"))).toMatchObject({ source: "3dassets" });
+    await stopServer(child);
+  }, 120_000);
+});

@@ -1,6 +1,12 @@
 import { expect, it } from "vitest";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { onTestFinished } from "vitest";
 import { Approved3dAssets } from "../src/curation/schema.js";
 import { createAssetAdapters } from "../src/discovery/adapters.js";
+import { acquire } from "../src/discovery/acquisition.js";
+import { DirectAssetDownloader } from "../src/download/direct-asset-downloader.js";
 
 it("rejects unscored, low-quality and non-CC0 rows at the curation boundary", () => {
   const row = {
@@ -14,6 +20,19 @@ it("rejects unscored, low-quality and non-CC0 rows at the curation boundary", ()
   expect(Approved3dAssets.safeParse([{ ...row, nativeId: "crate--123", sourceUrl: "https://3dassets.dev/assets/crate--123" }]).success).toBe(true);
   for (const invalid of [{ ...row, verdict: undefined }, { ...row, verdict: { ...row.verdict, quality: 3 } }, { ...row, license: "cc-by-4.0" }])
     expect(Approved3dAssets.safeParse([invalid]).success).toBe(false);
+});
+
+it("refuses altered CDN bytes before publishing", async () => {
+  const adapter = createAssetAdapters().find(({ id }) => id === "3dassets")!;
+  const signal = new AbortController().signal;
+  const { items } = await adapter.search("crate", ["3d-model"], 1, signal);
+  expect(items).toHaveLength(1);
+  const detail = await adapter.get(items[0]!.nativeId, {}, signal);
+  const directory = await mkdtemp(join(tmpdir(), "3dassets-test-"));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  const downloader = new DirectAssetDownloader({ downloadDir: directory, fetch: async () => new Response("altered") });
+  await expect(acquire(detail, downloader, 64 * 1024 * 1024, "test", signal)).rejects.toThrow(/hash mismatch/i);
+  expect(await readdir(join(directory, "acquisitions"))).toEqual([]);
 });
 
 it("refuses unapproved asset ids", async () => {

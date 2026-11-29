@@ -1,1 +1,502 @@
-[]
+[
+  {
+    "nativeId": "public-aquarium-and-marine-centre-spare-pump-crate-689322fe",
+    "title": "Spare Pump Crate (Public Aquarium and Marine Centre)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Interior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/public-aquarium-and-marine-centre-spare-pump-crate-689322fe",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/34190/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "0335db68e0430fa12e73c626d79e95976532de4b6e5d15be6b3afef84ce693ce",
+    "measurements": {
+      "triangles": 2020,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 1.1200000047683716,
+        "y": 1.079965305754742,
+        "z": 0.75052636279252
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Simple but coherent pump and crate"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "nightclub-and-dj-booth-record-crate-5f66d693",
+    "title": "Record Crate (Nightclub and DJ Booth)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Interior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/nightclub-and-dj-booth-record-crate-5f66d693",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/34095/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "1ddfdfc3152037f45bf6862c52e69b2a07ea5fb689f14803dd8a2a2960553385",
+    "measurements": {
+      "triangles": 1472,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.36000001430511475,
+        "y": 0.3597425990532906,
+        "z": 0.3400042861018826
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean records and container"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "vineyard-and-winery-picking-crate-cf0c455c",
+    "title": "Picking Crate (Vineyard and Winery)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Exterior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/vineyard-and-winery-picking-crate-cf0c455c",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/36831/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "a1b5c03bf61bcd52e7be296cb07e0e3e3e35c3dbe648d50739b6ce27bf30b045",
+    "measurements": {
+      "triangles": 180,
+      "texturePixels": 262144,
+      "sizeMeters": {
+        "x": 0.675000011920929,
+        "y": 0.37498581177708024,
+        "z": 0.42001892470620783
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Wood grain looks repetitive"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "wipe-day-survival-island-airdrop-crate-ef2e0e2f",
+    "title": "Airdrop Crate With Parachute (Wipe Day Survival Island)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Post-apocalyptic",
+      "Low Poly",
+      "Exterior",
+      "Kit / Set"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/wipe-day-survival-island-airdrop-crate-ef2e0e2f",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/27454/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "ff64c74ee8ced9a812445fd8121133ec07e80a46f98f4cc9c2c026b1125512c9",
+    "measurements": {
+      "triangles": 364,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 3.0399999618530273,
+        "y": 4.130000025033951,
+        "z": 3.0399999618530273
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean stylized airdrop"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "hardware-store-and-diy-warehouse-sealant-tube-crate-8380e440",
+    "title": "Sealant tube crate (Hardware Store and DIY Warehouse)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Interior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/hardware-store-and-diy-warehouse-sealant-tube-crate-8380e440",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/23930/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "4340805e0ea809895c276d19e195092fb3c9cf72fe983f252b867e844a570835",
+    "measurements": {
+      "triangles": 3100,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.4560000002384186,
+        "y": 0.2839949387892938,
+        "z": 0.3560242929196894
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean grouped bottles"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "village-hall-and-community-events-crockery-crate-ed80f580",
+    "title": "Crockery Crate (Village Hall and Community Events)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Interior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/village-hall-and-community-events-crockery-crate-ed80f580",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/35207/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "c1eb0d0d4c5cd6eb08ba371dc110296ea6fefb3d29893efb1e0f3cb0324e1120",
+    "measurements": {
+      "triangles": 4776,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.6260436177253723,
+        "y": 0.3560832724469507,
+        "z": 0.40398929557031527
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean slatted crate and crockery"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "dog-agility-and-training-field-dog-crate-4a7b0539",
+    "title": "Wire Waiting Crate (Dog Agility and Training Field)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Stylized",
+      "Exterior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/dog-agility-and-training-field-dog-crate-4a7b0539",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/35609/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "cb33936d04e1ac4415ea1167fe97b6723ff02bc5935a9562ec4e58a60fbd398a",
+    "measurements": {
+      "triangles": 408,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.9200000166893005,
+        "y": 0.7199792604743716,
+        "z": 0.6199969593961344
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean dog crate"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "steampunk-airship-dock-and-workshop-shipping-crate-36daa908",
+    "title": "Stencilled shipping crate (Steampunk Airship Dock and Workshop)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Historical",
+      "Stylized",
+      "Exterior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/steampunk-airship-dock-and-workshop-shipping-crate-36daa908",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/36083/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "4aa44c3a332364837339ce9c5f3b6c5f0909047c0879db8a75f830717f153aab",
+    "measurements": {
+      "triangles": 180,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.949999988079071,
+        "y": 0.7699592553376496,
+        "z": 0.7550292758473808
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Simple clean shipping crate"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "witch-cottage-and-apothecary-bottle-crate-6b85d6ff",
+    "title": "Bottle Crate (Witch Cottage and Apothecary)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Fantasy",
+      "Stylized",
+      "Interior",
+      "Animated"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/witch-cottage-and-apothecary-bottle-crate-6b85d6ff",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/32478/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "ad23ec26e38da31a8f27ffa89ccb1f01704ba8bb815a2ab708e28671b1bba27a",
+    "measurements": {
+      "triangles": 2836,
+      "texturePixels": 262144,
+      "sizeMeters": {
+        "x": 0.5799999833106995,
+        "y": 0.407049315998818,
+        "z": 0.4199676382955307
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Repetitive wood grain"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "izakaya-alley-and-ramen-shop-bottle-crate-93bb1e60",
+    "title": "Bottle Crate (Izakaya Alley and Ramen Shop)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Exterior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/izakaya-alley-and-ramen-shop-bottle-crate-93bb1e60",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/36450/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "55159864e594c98463cd0847d7d4b96d9d4ee8ce928951f81531278d8687e678",
+    "measurements": {
+      "triangles": 1320,
+      "texturePixels": 262144,
+      "sizeMeters": {
+        "x": 0.5400000214576721,
+        "y": 0.3349962644380188,
+        "z": 0.4299795696845034
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean stylized bottles"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "wild-west-frontier-town-supply-crate-3683dafd",
+    "title": "Supply Crate (Wild West Frontier Town)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Western",
+      "Realistic",
+      "Exterior",
+      "Animated"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/wild-west-frontier-town-supply-crate-3683dafd",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/30106/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "cecedd65ce1027a983ec7abf711a66214b2b0b4f7a0504e53e3ef1cbf843ed4c",
+    "measurements": {
+      "triangles": 204,
+      "texturePixels": 262144,
+      "sizeMeters": {
+        "x": 0.8600000143051147,
+        "y": 0.6199896328515035,
+        "z": 0.6400329706364491
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Repetitive wood grain"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "jungle-temple-and-stone-city-supply-crate-open-bf6f274f",
+    "title": "Supply Crate Open (Jungle Temple and Stone City)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Fantasy",
+      "Realistic",
+      "Exterior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/jungle-temple-and-stone-city-supply-crate-open-bf6f274f",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/36149/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "413a6d6b8c093265491907ed01ab9b471749fe07c414159ae70db99ad01304b0",
+    "measurements": {
+      "triangles": 1876,
+      "texturePixels": 524288,
+      "sizeMeters": {
+        "x": 1.385182499885559,
+        "y": 0.9815721922092863,
+        "z": 0.7869325006505111
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Repetitive wood grain"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "jungle-temple-and-stone-city-supply-crate-8914bf2e",
+    "title": "Supply Crate (Jungle Temple and Stone City)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Fantasy",
+      "Realistic",
+      "Exterior",
+      "Animated"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/jungle-temple-and-stone-city-supply-crate-8914bf2e",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/36147/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "9d3c974b060f1780741769be7ae02a61f52c1412feb02466b53e0b22ae9c7c4c",
+    "measurements": {
+      "triangles": 1660,
+      "texturePixels": 524288,
+      "sizeMeters": {
+        "x": 0.9489442706108093,
+        "y": 0.6550106622014479,
+        "z": 0.720025023351522
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Repetitive wood grain"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "fresh-produce-and-groceries-plastic-produce-crate-d9b15c8a",
+    "title": "Plastic Produce Crate (Food, Fresh Produce and Groceries)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Modern",
+      "Realistic",
+      "Interior"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/fresh-produce-and-groceries-plastic-produce-crate-d9b15c8a",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/24449/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "85ac0aac864061c98a7821c7c7dd3f45ca61b0c5b78815773059a3301a7b3bb1",
+    "measurements": {
+      "triangles": 4736,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.602400004863739,
+        "y": 0.20239331197683352,
+        "z": 0.4041247873444231
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Detailed slatted crate"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "pickups-and-collectibles-supply-crate-17a21c9d",
+    "title": "Supply crate (Pickups and Collectibles)",
+    "category": "props",
+    "subtype": "props",
+    "tags": [
+      "Fantasy",
+      "Stylized",
+      "Animated",
+      "Kit / Set"
+    ],
+    "sourceUrl": "https://3dassets.dev/assets/pickups-and-collectibles-supply-crate-17a21c9d",
+    "cdnUrl": "https://cdn.3dassets.dev/assets/19955/v1/model.glb",
+    "license": "cc0-1.0",
+    "aiGenerated": true,
+    "sha256": "43081ae86f86d3aa966db86198a0f514b2642efd3e5fddc936b4d6518c19060a",
+    "measurements": {
+      "triangles": 540,
+      "texturePixels": 0,
+      "sizeMeters": {
+        "x": 0.803982276487282,
+        "y": 0.8279899318501287,
+        "z": 0.8039822750344189
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Clean shipping crate"
+      ]
+    },
+    "pipelineVersion": 1
+  }
+]

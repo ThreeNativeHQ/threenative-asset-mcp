@@ -87,11 +87,12 @@ async function candidates(limit: number): Promise<Candidate[]> {
   return chosen;
 }
 
-async function assets3dCandidates(limit: number): Promise<Candidate[]> {
+async function assets3dCandidates(limit: number, query: string): Promise<Candidate[]> {
   const rows: Candidate[] = [];
   const ids = new Set<string>();
   for (let page = 1; rows.length < limit; page++) {
-    const response = await fetch(`https://3dassets.dev/api/v1/assets?limit=100&page=${page}`, { signal: AbortSignal.timeout(45_000), redirect: "error" });
+    const params = new URLSearchParams({ limit: "100", page: String(page), ...(query ? { q: query } : {}) });
+    const response = await fetch(`https://3dassets.dev/api/v1/assets?${params}`, { signal: AbortSignal.timeout(45_000), redirect: "error" });
     if (!response.ok) throw new Error(`3DAssets page ${page}: HTTP ${response.status}`);
     const result = await response.json() as { data: Array<Record<string, any>>; totalPages: number };
     if (!Array.isArray(result.data) || !Number.isSafeInteger(result.totalPages)) throw new Error("Invalid 3DAssets page.");
@@ -152,13 +153,13 @@ async function measure(path: string, candidate: Candidate) {
   return Measurements.parse({ triangles, texturePixels, sizeMeters: size });
 }
 
-async function curate(output: string, limit: number, provider: keyof typeof providers, resume: boolean): Promise<void> {
+async function curate(output: string, limit: number, provider: keyof typeof providers, resume: boolean, query: string): Promise<void> {
   await mkdir(output, { recursive: true });
   const manifestPath = join(output, "manifest.json");
   const checksPath = join(output, "checks.json");
   const batch = resume
     ? z.array(z.union([Candidate, Candidate3dAssets])).parse(JSON.parse(await readFile(manifestPath, "utf8")))
-    : provider === "abo" ? await candidates(limit) : await assets3dCandidates(limit);
+    : provider === "abo" ? await candidates(limit) : await assets3dCandidates(limit, query);
   const report: Report = resume ? Report.parse(JSON.parse(await readFile(checksPath, "utf8")))
     : { pipelineVersion: PIPELINE_VERSION, passed: [], rejected: [] };
   if (!resume) await writeJson(manifestPath, batch);
@@ -278,7 +279,7 @@ async function finalize(output: string, provider: keyof typeof providers): Promi
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
-  console.log(`Reviewed ${approved.length + rejected.length} chairs: ${approved.length} approved, ${rejected.length} rejected.`);
+  console.log(`Reviewed ${approved.length + rejected.length} ${provider === "abo" ? "chairs" : "assets"}: ${approved.length} approved, ${rejected.length} rejected.`);
 }
 
 const { positionals, values } = parseArgs({
@@ -288,14 +289,16 @@ const { positionals, values } = parseArgs({
     limit: { type: "string" },
     output: { type: "string" },
     resume: { type: "boolean", default: false },
+    query: { type: "string", default: "" },
   },
 });
 const [provider, action] = positionals;
 if ((provider !== "abo" && provider !== "3dassets") || (action !== undefined && action !== "finalize") || positionals.length > 2 || values.category !== "chair")
   throw new Error("Usage: curate-index.ts <abo|3dassets> [finalize] [--limit N] [--output DIR]");
+if (provider === "abo" && values.query) throw new Error("--query is only available for 3dassets.");
 const limit = Number(values.limit ?? (provider === "abo" ? "50" : String(Number.MAX_SAFE_INTEGER)));
 if (!Number.isSafeInteger(limit) || limit < 1 || (provider === "abo" && limit > 50)) throw new Error("Invalid limit.");
 const output = values.output ?? join(homedir(), "Downloads", providers[provider].output);
 
 if (action === "finalize") await finalize(output, provider);
-else await curate(output, limit, provider, values.resume);
+else await curate(output, limit, provider, values.resume, values.query);
