@@ -1,0 +1,167 @@
+# PRD-933 — Agents find and import 20,000 self-hosted CC0 sounds through the tools they already use
+
+**Status:** IN PROGRESS
+**Priority:** P2 — planned feature: no AC is met yet, and nothing in release or runtime depends on it.
+**Complexity:** 8 (HIGH) — ingest module, Studio Worker schema and search, MCP tools; crosses the asset-mcp and
+live-studio release boundaries; writes production R2 and D1.
+**Owner:** João
+**Depends on:** None. Related: PRD-120 and PRD-137 (Worker catalog and search), PRD-931 (licence gates and
+provenance), PRD-621 (audio listening).
+
+## Context
+
+The owner, 2026-11-28, asked for a self-hosted, commercially reusable audio library for ThreeNative Studio
+agents: FSD50K CC0 clips plus Kenney and Tallbeard, compressed, on R2, indexed in D1 with semantic search, and
+reached through this MCP. Scan results (2026-11-28, read-only):
+
+- ✅ Audio tools exist: `audio_search_assets`, `audio_download_asset`, `audio_inspect_asset`
+  (`src/tools/audio.ts`). Search already asks the Studio Worker for `type: "audio"` rows and lists them first
+  (`src/tools/audio.ts:154-168`). A new `search_audio`/`preview_audio`/`import_audio` trio would duplicate them.
+- ✅ The Worker is `threenative-live-studio/hosting/cloudflare`. It already ranks with D1 FTS5
+  (`asset_cache_fts`, `src/assetCache.ts:141-148`), serves a public tier with no token
+  (`src/assetCachePublic.ts`) and stores files in R2 (`REPOS`). It has no Vectorize or Workers AI binding.
+- ✅ FSD50K metadata, measured 2026-11-28 from Zenodo record 4060432 (`FSD50K.metadata.zip`): 51,197 clips.
+  **19,873 are CC0**, 23,506 CC BY 3.0, 6,041 CC BY-NC 3.0, 1,777 Sampling+. Each clip carries title,
+  description, Freesound tags and uploader. The dataset as a whole is **CC BY 4.0** (`LICENSE-DATASET`): the
+  labels and curation need attribution even when the clip is CC0.
+- ⚠️ Zenodo serves FSD50K only as a 24 GB split zip (`dev_audio.z01..z05` + `.zip`, `eval_audio`). There is no
+  per-clip download. Durations are not in the metadata; ingest measures them.
+- ❌ **The native runtime cannot decode Opus.** `decodeAudioData` sends `OggS` to stb_vorbis and refuses an Ogg
+  that carries Opus (`threenative-engine/docs/CURRENT-CHALLENGES.md:220-224`,
+  `packages/runtime-native/src/audio/audio_context.cpp:1000`). Ogg Vorbis decodes on native today.
+- ⚠️ The public manifest (`/api/assets/public/catalog.json`) lists every public seed, and this MCP caches it for
+  `publicItem` (`src/threenative/client.ts`). 20,000 audio rows in it would make it several MB.
+- ✅ Size, measured 2026-11-28 on 20 s synthetic signals: Vorbis `-q:a 4` mono 185 KB versus Opus 128k 294 KB;
+  stereo 289 KB versus 285 KB; WAV about 10 times larger. FSD50K is mostly mono, so Vorbis is not larger than Opus.
+  Estimate: the CC0 share of FSD50K's 108 h is about 43 h, about 2–3 GB at `-q:a 5`.
+- ✅ Cost, from Cloudflare's pricing pages read 2026-11-28 (the Studio Worker uses Containers, so the account is on
+  Workers Paid already): Vectorize includes 10M stored and 50M queried dimensions a month, billed as
+  (stored vectors + queries) × dimensions. 20,000 × 384 = 7.7M stored ($0), and about 110,000 searches a month
+  stay included; then $3.84 per million searches. `bge-small-en-v1.5` costs $0.020 per million input tokens:
+  embedding the whole library once is about $0.04. R2 (free tier: 10 GB, free egress; not rechecked today)
+  holds the library at $0. Expected marginal cost: **$0 a month** at current scale.
+
+## Solution
+
+One pipeline, one existing search, one existing download:
+
+```
+ingest (asset-mcp script, local)          Worker (live-studio)                 MCP (asset-mcp)
+FSD50K / Kenney / Tallbeard archive   →   R2  audio/<sha256>.ogg (immutable)    audio_search_assets
+  licence gate: CC0 only, else reject     D1  asset_cache row + FTS + metadata  (category, duration filters)
+  quality gate: src/audio/inspect.ts      Vectorize: one 384-d vector per row   audio_download_asset
+  transcode + PCM-hash dedupe             /api/assets/cache/search (hybrid)     (.ogg into the game + credits)
+  manifest.jsonl  ─── seed command ───→
+```
+
+1. **Ingest** (`scripts/audio-library/`, run on the laptop): read each source's own licence record (FSD50K
+   clip `license` field, the pack's `License.txt`), keep CC0 only and log every refusal with its reason. Run the
+   existing inspector (decode, silence, clipping, DC offset) and drop defects. Transcode with ffmpeg libvorbis
+   `-q:a 5` (about 160 kbps stereo, VBR), channels and sample rate preserved. A quality gate decodes the result
+   and refuses it when any of the inspector's five spectrum bands differs from the original by more than 1.5 dB. Dedupe on the SHA-256 of decoded PCM. Keep originals in
+   `~/.cache/threenative-asset-mcp/audio-library/originals/`. Emit `manifest.jsonl`: hash, category (FSD50K
+   AudioSet labels, pack name), title, description, tags, duration, channels, loop flag, source URL, author,
+   licence, dataset attribution.
+2. **Worker**: audio rows join the existing `asset_cache` table and FTS index (a migration adds duration,
+   channels, category, attribution). Objects go to R2 under their content hash with
+   `Cache-Control: public, max-age=31536000, immutable`. A Vectorize index holds one `bge-small-en-v1.5`
+   vector per row; search merges FTS and vector hits. Library rows stay out of `catalog.json`; the MCP reads
+   one row by id from the Worker.
+3. **MCP** (the owner, 2026-11-28: "these assets should be searchable inside our mcp"): every library clip is
+   found through this MCP's `audio_search_assets` with no token, and ranks first as ThreeNative sounds already do.
+   `audio_search_assets` gains `category`, `minDurationSeconds`, `maxDurationSeconds`, and each
+   result carries duration, channels, loop flag and a `previewUrl` (the immutable R2-backed file). Download
+   accepts `.ogg`, writes into the game and records provenance through `recordProvenance` (PRD-931).
+
+   A cost guard in the seed command refuses an upload that would pass 10 GB of R2 or 10M stored dimensions.
+
+Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the source URL and an operator takedown,
+`DELETE /ops/asset-cache/<id>`, already exists); a seamless loop clicks if the codec adds padding at the wrap.
+
+## Non-Goals
+
+- New `search_audio`, `preview_audio` or `import_audio` tools: the existing three tools take the parameters.
+- CC BY, CC BY-NC or Sampling+ clips from FSD50K.
+- Opus decoding in the native runtime (D1 chose Vorbis).
+- Audio generation or any external audio API at runtime.
+
+## Acceptance Criteria
+
+- [ ] AC-1 [local]: Ingest refuses every non-CC0 input, every inspector defect and every transcode whose spectrum
+  bands drift more than 1.5 dB, and names the reason per file. — proof: `npx vitest run
+  tests/audio-library-ingest.test.ts` (fixtures: a CC BY clip, a silent clip, a clipped clip, a duplicate
+  re-encode, a transcode forced to 32 kbps) — Evidence: pending.
+- [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
+  audio packs, every row with source URL, author, licence and duration. — proof: `npx tsx
+  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: pending.
+- [ ] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
+  by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
+  `pnpm vitest run hosting/cloudflare/test/asset-cache-audio.test.ts` — Evidence: pending.
+- [ ] AC-4 [local]: On a fixed set of 20 queries, hybrid search finds a relevant clip in the top 5 for at least 3
+  queries that FTS alone misses (for example "footsteps on gravel" finding "walking stones"). — proof:
+  `scripts/audio-library/search-eval.ts` against the local Worker — Evidence: pending.
+- [ ] AC-5 [local]: Through the packed MCP, `audio_search_assets` with `category` and duration filters returns a
+  library clip, and `audio_download_asset` writes the `.ogg` into the game with its credits line. — proof:
+  `npx vitest run tests/mcp-smoke.test.ts` — Evidence: pending.
+- [ ] AC-6 [local]: The downloaded file decodes in Chromium (`decodeAudioData`) and in the native runtime, and a
+  declared loop plays 3 wraps with no seam above the inspector's loop threshold on both. — proof:
+  `npx vitest run tests/audio-library-playback.test.ts` (Playwright Chromium + engine native smoke) — Evidence: pending.
+- [ ] AC-7 [local]: The report prints total R2 bytes, stored vector dimensions and projected monthly cost, and the
+  seed command refuses a manifest over 10 GB or 10M dimensions. — proof: `npx vitest run
+  tests/audio-library-ingest.test.ts` (an oversized synthetic manifest) — Evidence: pending.
+
+## Blocked on
+
+- Production upload of about 20,000 objects to R2 and D1, and the Worker deploy — unblocked by João's explicit
+  go-ahead after AC-1 to AC-4 pass locally.
+- The Vectorize index and Workers AI binding on the production account — unblocked by João confirming the plan
+  covers them (one 384-d vector per row is about 7.7M stored dimensions).
+
+## Integration Ledger
+
+| Capability | Reachable consumer/trigger | Replaces / disposition | Evidence |
+|---|---|---|---|
+| Library search | `audio_search_assets` → `ThreeNativeCatalogClient.search` → Worker `/api/assets/cache/search` | Extends the PRD-137 search; no second search path | AC-3, AC-5 |
+| Library import | `audio_download_asset` → Worker file route → game folder + provenance | Extends the `threenative-<uuid>` route; `.wav`-only check widens to `.ogg` | AC-5, AC-6 |
+| Library seed | `scripts/audio-library/seed.ts` → Worker ops route → R2 + D1 + Vectorize | New; one operator command | AC-3 |
+
+## Decisions
+
+- D1, 2026-11-28 (João, option 1): **Ogg Vorbis instead of Opus.** Native decodes Vorbis today and refuses
+  Opus. Opus needs an engine decoder on desktop, Android and iOS first. Measured size is the same or smaller.
+- D4, 2026-11-28 (Claude, after João named quality and cost as his concerns): **`-q:a 5`, not `-q:a 4`.**
+  About 25% more bytes buys quality headroom, and the whole library stays inside R2's free 10 GB. Quality is
+  gated per file by the spectrum check; cost is gated by the seed guard (AC-7). One constant in the ingest script holds the codec, so a later switch is a re-run.
+- D2, 2026-11-28 (Claude): extend the existing three audio tools instead of adding three new ones. The search
+  already federates the Worker; a second trio would split agents across two paths.
+- D3, 2026-11-28 (Claude): library rows reuse the Worker's `asset_cache` table and FTS index. Vectorize is added
+  for the semantic part the owner asked for, and AC-4 proves it finds what FTS misses.
+
+## Execution Phases
+
+#### Phase 1: Ingest builds a clean CC0 manifest locally
+**Status:** NOT STARTED
+**Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
+`tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
+**Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence
+words. Read archives in their own empty directory (untrusted data). Write atomically; a re-run skips known hashes.
+- [ ] Licence, quality and cost gates refuse the bad fixtures and pass a good one. — proof:
+  `npx vitest run tests/audio-library-ingest.test.ts` — covers AC-1, AC-7.
+- [ ] Full run on the laptop meets the AC-2 counts, and report shows total size. — proof: `ingest.ts --all` +
+  `report.ts` — covers AC-2.
+
+#### Phase 2: The Worker stores and searches library rows (live-studio)
+**Status:** NOT STARTED
+**Files:** `hosting/cloudflare/migrations/0042_asset_cache_audio_library.sql`, `src/assetCache.ts` (filters,
+hybrid merge), `src/assetCachePublic.ts` (row by id, immutable headers), `wrangler.jsonc` (Vectorize, AI),
+`test/asset-cache-audio.test.ts`; `scripts/audio-library/seed.ts` and `search-eval.ts` in this repo.
+- [ ] Seeded rows come back by text, category and duration, keyed by content hash. — proof: AC-3 test — covers AC-3.
+- [ ] Hybrid search beats FTS on the 20-query set. — proof: `search-eval.ts` — covers AC-4.
+
+#### Phase 3: Agents search, import and loop the sounds
+**Status:** NOT STARTED
+**Files:** `src/tools/audio.ts` (filters, result fields), `src/threenative/client.ts` (row by id, `.ogg`),
+`tests/audio-library-playback.test.ts`, `docs/audio.md`, `README.md`.
+- [ ] Packed MCP search and download work end to end. — proof: `npx vitest run tests/mcp-smoke.test.ts` — covers AC-5.
+- [ ] Browser and native decode and loop with no seam. — proof: `npx vitest run tests/audio-library-playback.test.ts`
+  — covers AC-6.
