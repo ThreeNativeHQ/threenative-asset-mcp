@@ -29,7 +29,7 @@ filtered by pack style.
 ## Acceptance Criteria
 
 - [x] AC-1 [local]: `asset_search {query:"dungeon"}` returns the KayKit Dungeon pack with CC0 — proof: `npx vitest run tests/discovery-adapters.test.ts -t itch` — Evidence: 1 passed, 11 skipped (2026-11-28).
-- [x] AC-2 [local]: `itch_download_asset` downloads one new KayKit and one new Quaternius pack from the live site — proof: `npx vitest run tests/itch.integration.test.ts` — Evidence: 5 passed including two live downloads (2026-11-28).
+- [x] AC-2 [local]: `itch_download_asset` downloads one new KayKit and one new Quaternius pack from the live site — proof: `npx vitest run tests/itch.integration.test.ts` at commit b83fb4b — Evidence: 5 passed including live Prototype Bits and Ultimate Nature downloads (2026-11-28). The live checks were subsequently moved out of Vitest; `npx tsx scripts/probe-providers.ts --itch` now checks all seven listings and downloads Prototype Bits.
 
 ## Execution Phases
 
@@ -37,7 +37,7 @@ filtered by pack style.
 **Status:** DONE
 **Files:** `src/itch/catalog.ts`, `tests/discovery-adapters.test.ts`, `tests/itch.integration.test.ts`, `src/tools/source-directory.ts`
 - [x] Search returns the new packs — proof: `npx vitest run tests/discovery-adapters.test.ts -t itch` — covers AC-1; 1 passed, 11 skipped.
-- [x] Live download of two new packs — proof: `npx vitest run tests/itch.integration.test.ts` — covers AC-2; 5 passed.
+- [x] Live download of two new packs — proof: `npx vitest run tests/itch.integration.test.ts` at b83fb4b — covers AC-2; 5 passed including both live downloads.
 
 ## Verification decisions
 

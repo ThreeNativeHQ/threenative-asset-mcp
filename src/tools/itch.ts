@@ -3,22 +3,9 @@ import { z } from "zod";
 
 import { DirectAssetDownloadError } from "../download/direct-asset-downloader.js";
 import { ItchAssetClient, ItchAssetError } from "../itch/client.js";
+import { ITCH_PACKS, type ItchPackId } from "../itch/catalog.js";
 
-export const PackIdSchema = z.enum([
-  "tallbeard-music-loop-bundle",
-  "quaternius-universal-animation-library-1",
-  "quaternius-universal-animation-library-2",
-  "brackeys-vfx-bundle",
-  "kaykit-platformer",
-  "kaykit-dungeon-pack",
-  "kaykit-adventurers",
-  "kaykit-city-builder-bits",
-  "kaykit-forest",
-  "kaykit-prototype-bits",
-  "quaternius-ultimate-nature",
-  "quaternius-modular-sci-fi-megakit",
-
-]);
+export const PackIdSchema = z.enum(ITCH_PACKS.map((pack) => pack.id) as [ItchPackId, ...ItchPackId[]]);
 
 const DownloadEntrySchema = z.object({
   uploadId: z.string().regex(/^\d+$/).max(30),
