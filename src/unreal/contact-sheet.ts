@@ -385,6 +385,7 @@ function pageHtml(
   environment: SourceEnvironmentSnapshot | undefined,
   grid: SourceGridSnapshot | undefined,
   sampling: readonly (TileSampling | undefined)[] | undefined,
+  viewDirections: readonly ViewDirection[] | undefined,
 ): string {
   // Only dimensions and provenance are serialized; `<` is escaped so caller-supplied strings cannot close the script.
   const payload = JSON.stringify({
@@ -398,6 +399,7 @@ function pageHtml(
     litFailureProbe,
     environment: environment === undefined ? null : { width: environment.width, height: environment.height, source: environment.source },
     renderer: PICTURE_RENDERER,
+    viewDirections,
     grid: grid === undefined ? null : { width: grid.width, height: grid.height, source: grid.source },
     sampling: sampling === undefined ? null : sampling.map((entry) => (entry === undefined ? null : { clip: entry.clip, time: entry.timeSeconds })),
   }).replace(/</g, "\\u003c");
@@ -492,7 +494,7 @@ try {
       const center = box.getCenter(new THREE.Vector3());
       const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1e-6);
       const distance = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.05;
-      const direction = new THREE.Vector3(1, 0.75, 1.2).normalize();
+      const direction = new THREE.Vector3(...(options.viewDirections?.[i] ?? [1, 0.75, 1.2])).normalize();
       camera.position.copy(center).addScaledVector(direction, distance);
       camera.near = distance / 100; camera.far = distance * 10; camera.updateProjectionMatrix();
       camera.lookAt(center);
@@ -612,8 +614,9 @@ async function renderGrid(
   grid?: SourceGridSnapshot,
   /** Per-tile clip sampling; a requested tile is posed by an AnimationMixer before its render. */
   sampling?: readonly (TileSampling | undefined)[],
+  viewDirections?: readonly ViewDirection[],
 ): Promise<RenderedGrid> {
-  const html = Buffer.from(pageHtml(tile, selected.length, columns, rows, supersample, lighting, shadows, litFailureProbe, environment, grid, sampling), "utf8");
+  const html = Buffer.from(pageHtml(tile, selected.length, columns, rows, supersample, lighting, shadows, litFailureProbe, environment, grid, sampling, viewDirections), "utf8");
   const server = createServer((request, response) => {
     const url = (request.url ?? "/").split("?")[0]!;
     const glb = /^\/glb\/(\d+)\.glb$/.exec(url);
@@ -697,6 +700,8 @@ async function renderGrid(
   }
 }
 
+type ViewDirection = readonly [number, number, number];
+
 export interface RenderedTiles {
   /** The full grid PNG, before any labels or panels are composited. */
   png: Buffer;
@@ -739,6 +744,8 @@ export async function renderTiles(options: {
    * time, or a model with no skin fails that tile (see `failures`); it never falls back to bind pose.
    */
   readonly sampling?: readonly (TileSampling | undefined)[];
+  /** Optional camera offset per neutral tile. The comparison picture always uses its fixed camera. */
+  readonly neutralViewDirections?: readonly ViewDirection[];
 }): Promise<RenderedTiles> {
   const tile = Math.max(16, Math.round(options.tile ?? 160));
   const paths = options.glbPaths;
@@ -767,6 +774,7 @@ export async function renderTiles(options: {
     lighting === "unreal-like" ? environment : undefined,
     lighting === "unreal-like" ? sourceGrid : undefined,
     options.sampling,
+    lighting === "neutral" ? options.neutralViewDirections : undefined,
   );
   const decoded = await decodeRgba(grid.png);
   return {

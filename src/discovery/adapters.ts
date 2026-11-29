@@ -1,3 +1,5 @@
+import approvedAbo from "../curation/abo.approved.json" with { type: "json" };
+import { ABO_ROOT, ApprovedAbo, aboGlbUrl } from "../curation/schema.js";
 import { AmbientCgClient, type AmbientCgAsset } from "../ambientcg/client.js";
 import { ITCH_PACKS } from "../itch/catalog.js";
 import unityVfx from "../unity-labs-vfx/catalog.json" with { type: "json" };
@@ -15,7 +17,7 @@ import { SketchfabClient, type SketchfabModel } from "../sketchfab/client.js";
 import { SmithsonianClient, type SmithsonianFile } from "../smithsonian/client.js";
 import { threenativeAdapter } from "../threenative/adapter.js";
 import type { ThreeNativeCatalogClient } from "../threenative/client.js";
-import { safeRelativePath } from "./acquisition.js";
+import { AcquisitionError, safeRelativePath } from "./acquisition.js";
 import {
   assetId,
   AssetSchema,
@@ -541,6 +543,64 @@ function polyforkDetailAsset(item: PolyforkDetail): Asset {
   return polyforkAsset(item, { license: polyforkLicense(item.credit, item.licenseText) });
 }
 
+const ABO_ASSETS = new Map(ApprovedAbo.parse(approvedAbo).map((row) => [row.nativeId, row]));
+const ABO_TERMS =
+  "Amazon Berkeley Objects © Amazon.com, CC BY 4.0. Credit Amazon.com, link to the license, and indicate changes.";
+const ABO_DATASET_CREDIT =
+  "Dataset by Matthieu Guillaumin, Thomas Dideriksen, Kenan Deng, Himanshu Arora, Jasmine Collins and Jitendra Malik";
+function aboAsset(row: ReturnType<typeof ApprovedAbo.parse>[number]): Asset {
+  return base("abo", row.nativeId, `${ABO_ROOT}/index.html`, row.title, "3d-model", {
+    free: "yes",
+    author: "Amazon.com",
+    apiCredit: ABO_DATASET_CREDIT,
+    license: {
+      name: "CC BY 4.0",
+      url: "https://creativecommons.org/licenses/by/4.0/",
+      evidence: ABO_TERMS,
+      commercialUse: "yes",
+      attributionRequired: "yes",
+    },
+    downloadStatus: "direct",
+    canDownloadNow: true,
+    downloadReason: "The curated original GLB is available with SHA-256 verification.",
+    rankingFactors: ["curated original GLB"],
+  });
+}
+
+function aboAdapter(): AssetAdapter {
+  return {
+    id: "abo",
+    async search(query, types, limit, signal) {
+      signal.throwIfAborted();
+      if (!types.includes("3d-model")) return { items: [], truncated: false };
+      const matches = [...ABO_ASSETS.values()].filter((row) =>
+        wordMatch(query, [row.nativeId, row.title, row.category, ...row.tags]).score === 1,
+      );
+      return { items: ranked(matches.slice(0, limit).map(aboAsset)), truncated: matches.length > limit };
+    },
+    async get(id, selection, signal) {
+      signal.throwIfAborted();
+      const row = ABO_ASSETS.get(id);
+      if (!row) throw new AcquisitionError("This ABO model is not approved.");
+      const asset = aboAsset(row);
+      const alternatives = ["glb/original"];
+      if ((selection.format && selection.format.toLowerCase() !== "glb") ||
+          selection.resolution || selection.mapRoles?.length)
+        return unavailable(asset, alternatives, "ABO offers the original GLB only.", ABO_TERMS);
+      return {
+        asset,
+        files: [{
+          id, path: `${id}.glb`, url: aboGlbUrl(id), role: "main-model", metadata: { sha256: row.sha256 },
+        }],
+        selectedVariant: "glb/original",
+        selectionExplanation: "Original S3 GLB pinned to the curated SHA-256.",
+        alternatives,
+        termsText: ABO_TERMS,
+      };
+    },
+  };
+}
+
 export interface AssetAdapterClients {
   polyhaven?: PolyHavenClient;
   ambientcg?: AmbientCgClient;
@@ -927,6 +987,7 @@ export function createAssetAdapters(clients: AssetAdapterClients = {}): AssetAda
     });
   }
   adapters.push(threenativeAdapter(clients.threenative));
+  adapters.push(aboAdapter());
   adapters.push({
     id: "procedural",
     async search(query, types, limit, signal) {

@@ -357,3 +357,24 @@ describe("unity-labs-vfx", () => {
     expect(detail.providerDetails).toMatchObject({ rows: expect.any(Number), columns: expect.any(Number), frames: expect.any(Number) });
   });
 });
+
+describe("itch curated model packs", () => {
+  it("finds each new CC0 pack and offers the itch continuation", async () => {
+    const adapters = createAssetAdapters({});
+    for (const [provider, query, id] of [
+      ["kaykit", "dungeon", "kaykit-dungeon-pack"],
+      ["kaykit", "adventurers", "kaykit-adventurers"],
+      ["kaykit", "city builder", "kaykit-city-builder-bits"],
+      ["kaykit", "forest", "kaykit-forest"],
+      ["kaykit", "prototype", "kaykit-prototype-bits"],
+      ["quaternius", "nature", "quaternius-ultimate-nature"],
+      ["quaternius", "sci fi", "quaternius-modular-sci-fi-megakit"],
+    ] as const) {
+      const result = await adapters.find((entry) => entry.id === provider)!.search(query, ["3d-model"], 20, signal());
+      expect(result.items.find((item) => item.nativeId === id)).toMatchObject({
+        nativeId: id, itemKind: "pack", license: { name: "CC0 1.0" },
+      });
+      expect(result.continuation).toMatchObject({ tool: "itch_list_downloads" });
+    }
+  });
+});

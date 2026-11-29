@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { resolve, join } from "node:path";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 
@@ -114,6 +114,48 @@ async function callTool(
   return object(result.structuredContent);
 }
 
+async function probeItch(): Promise<void> {
+  const packs = [
+    ["kaykit-dungeon-pack", /^Free\b/i],
+    ["kaykit-adventurers", /^Free\b/i],
+    ["kaykit-city-builder-bits", /^Free\b/i],
+    ["kaykit-forest", /^Free\b/i],
+    ["kaykit-prototype-bits", /^Free\b/i],
+    ["quaternius-ultimate-nature", /^Ultimate Nature Pack/i],
+    ["quaternius-modular-sci-fi-megakit", /^Modular SciFi MegaKit\[Standard\]/i],
+  ] as const;
+  let prototypeUpload = "";
+  for (const [packId, freeName] of packs) {
+    const listing = await callTool("itch_list_downloads", { packId });
+    const upload = array(listing.downloads).map(object).find((entry) =>
+      typeof entry.name === "string" && freeName.test(entry.name),
+    );
+    if (!upload || typeof upload.uploadId !== "string") {
+      throw new Error(`${packId} has no recognized free upload.`);
+    }
+    if (packId === "kaykit-prototype-bits") prototypeUpload = upload.uploadId;
+    process.stdout.write(`itch ${packId}: free upload listed\n`);
+  }
+  const root = await mkdtemp(join(tmpdir(), "asset-mcp-itch-probe-"));
+  try {
+    const download = await callTool("itch_download_asset", {
+      projectRoot: root, packId: "kaykit-prototype-bits", uploadId: prototypeUpload, acceptLicense: true,
+    });
+    if (typeof download.path !== "string") throw new Error("itch download has no path.");
+    const file = await open(download.path, "r");
+    try {
+      const signature = Buffer.alloc(2);
+      const { bytesRead } = await file.read(signature, 0, 2, 0);
+      if (bytesRead !== 2 || signature.toString() !== "PK") throw new Error("itch download is not a ZIP.");
+    } finally {
+      await file.close();
+    }
+    process.stdout.write(`itch kaykit-prototype-bits: ZIP downloaded (${download.sizeBytes} bytes)\n`);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<void> {
   const initialized = await request("initialize", {
     protocolVersion: LATEST_PROTOCOL_VERSION,
@@ -131,6 +173,8 @@ async function main(): Promise<void> {
     })}\n`,
   );
 
+  await probeItch();
+  if (process.argv.includes("--itch")) return;
   const vfxSearch = await callTool("asset_search", { query: "explosion flipbook", providers: ["unity-labs-vfx"] });
   const vfxAsset = object(array(vfxSearch.results)[0]);
   if (vfxAsset.provider !== "unity-labs-vfx") throw new Error("Unity Labs search returned no atlas.");

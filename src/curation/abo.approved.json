@@ -1,0 +1,1111 @@
+[
+  {
+    "nativeId": "B075Z8769G",
+    "title": "Amazon Brand – Rivet Mid-Century Swope Curved Arm Swivel Office Chair, 26\"W, Felt Grey",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "polyester; Metal base",
+      "Grey"
+    ],
+    "sha256": "d90d60698c882092d33684b3cb84cdbdf481dfca27803aee5a39a4b29de93c28",
+    "measurements": {
+      "triangles": 18770,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.6416902542114258,
+        "y": 0.8739578127861023,
+        "z": 0.6766840219497681
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B082BLFMRC",
+    "title": "Amazon Brand – Rivet Celine Upholstered Home Office Task Chair, 22.25\"W, Beige",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Metal",
+      "Textile",
+      "Vinyl",
+      "Foam",
+      "Beige",
+      "Modern"
+    ],
+    "sha256": "f0ca47e13e7c1af146755a2fd5bc0e02954cf7b476fae8659f6ce7a0e7d94272",
+    "measurements": {
+      "triangles": 80560,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5643726885318756,
+        "y": 0.9524132609367371,
+        "z": 0.6678031980991364
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Minor shimmer along the upholstery and wood-shell seam"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B072Y5MZQH",
+    "title": "AmazonBasics Classic Leather Office Desk Guest Chair with Metal Frame, Black",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Bonded Leather and metal frame",
+      "Black",
+      "Guest Chair"
+    ],
+    "sha256": "a4af7262b54948dd513a970a7cc701ba351117923005b89ded590993a1e9a88e",
+    "measurements": {
+      "triangles": 32370,
+      "texturePixels": 25165824,
+      "sizeMeters": {
+        "x": 0.5912518501281738,
+        "y": 0.9095672369003296,
+        "z": 0.6677909791469574
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Small speckles on the rear upholstery in the low view"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07FM66MSY",
+    "title": "AmazonBasics Big & Tall Executive, Adjustable, Swivel Office Chair with Armrest, Black Leather",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Leather",
+      "Black",
+      "Modern"
+    ],
+    "sha256": "9ec2b1032422ba361750a3f6edc105e893af290772850631ab5a4cd0449e128c",
+    "measurements": {
+      "triangles": 71102,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.7552624317165028,
+        "y": 1.18280303478241,
+        "z": 0.7899400683244587
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B016ID34BO",
+    "title": "AmazonBasics Office Chair",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "fabric",
+      "Black",
+      "Single"
+    ],
+    "sha256": "21e34d98f0abd975e4b6f7a2dd4f1ac59aa403464eadccfc681eb02274cbac27",
+    "measurements": {
+      "triangles": 35871,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6095999849699181,
+        "y": 0.9715499184287065,
+        "z": 0.6095999849699181
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Sparse edge speckling on rear upholstery"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07BZNXCWX",
+    "title": "Amazon Brand – Rivet Contemporary Leather Office Chair, 31\"H, Black",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Leather",
+      "Black"
+    ],
+    "sha256": "121b28fd6f41c5d32d0b5fbfc97ac71e41d0fecc069715787dd5cccc83c18059",
+    "measurements": {
+      "triangles": 34428,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.7190147936344147,
+        "y": 0.9221088886260986,
+        "z": 0.7475338578224182
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07L3WRJ6R",
+    "title": "AmazonBasics Classic Office Desk Computer Chair - Adjustable, Swiveling, Ultra-Soft Microfiber - Light Beige, Lumbar Support",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Microfiber",
+      "Light Beige",
+      "Adjustable, Swiveling"
+    ],
+    "sha256": "516643e24407a8ececdf0daaa5667b539ecd7f046c357c6094e682940752d9c6",
+    "measurements": {
+      "triangles": 37840,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6667500208388336,
+        "y": 1.104899929093009,
+        "z": 0.7238999619473323
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07MDJYKXR",
+    "title": "AmazonBasics Classic, Adjustable, Swivel Office Desk Chair with Casters and Twill Fabric, Charcoal",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Foam",
+      "Charcoal",
+      "Modern"
+    ],
+    "sha256": "5fd0a1a3d655e635d1e8f6dc2238f2d0b261a0b32aec035de1927582b84749a9",
+    "measurements": {
+      "triangles": 32321,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6550659823532257,
+        "y": 0.8199121536913845,
+        "z": 0.5999479907445574
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B0735WMNT5",
+    "title": "AmazonBasics Leather-Padded, Ergonomic, Adjustable, Swivel Office Desk Chair with Armrest, Brown",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "PU faux leather and nylon",
+      "Brown",
+      "Modern"
+    ],
+    "sha256": "05c9b6c40f736b695716b3a445ada734d2f5d01866775a2e527b71860c14e846",
+    "measurements": {
+      "triangles": 67173,
+      "texturePixels": 25165824,
+      "sizeMeters": {
+        "x": 0.7385129630565643,
+        "y": 1.0036900043487549,
+        "z": 0.7169104516506195
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07MNYTYR4",
+    "title": "AmazonBasics Modern, Low-Back, Adjustable, Swivel, Armless Office Task Desk Chair with Casters, Gray",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Leather",
+      "Gray",
+      "Modern"
+    ],
+    "sha256": "6d8a9c5b841e76fe1181e80e34bf4ba8ebd9433eb64e75e55da19c2a61b4e760",
+    "measurements": {
+      "triangles": 13326,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5563671014249462,
+        "y": 0.7800339925309383,
+        "z": 0.5301579821135857
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07B7HVRTJ",
+    "title": "Amazon Brand – Stone & Beam Alicia Contemporary Wood Office Chair, 32\"H, Black",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Wood",
+      "Black"
+    ],
+    "sha256": "16d17c6c8d29475ed9829719b491636e9a99e8e21286f8ab1f0aae9500a1e7cf",
+    "measurements": {
+      "triangles": 26656,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.7504916191101074,
+        "y": 0.8778660893440247,
+        "z": 0.7881397902965546
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Minor stepped edges on thin rear slats"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B00XBC3J84",
+    "title": "AmazonBasics Upholstered, Low-Back, Adjustable, Swivel Office Desk Chair, Black",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Textile",
+      "Black",
+      "Low-Back Task Chair"
+    ],
+    "sha256": "5da8fe7b3a7a40cfc58baaea2099395616262650f92d847b6096f731da55dfd6",
+    "measurements": {
+      "triangles": 92440,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6474542021751404,
+        "y": 0.9591255187988281,
+        "z": 0.6464415788650513
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Speckled stitching on the low rear view"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07MMPT7C9",
+    "title": "UMI. Essentials Gaming High Back Office Desk Racing Reclining Computer Swivel Chair (Red)",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Faux Leather",
+      "Red"
+    ],
+    "sha256": "5ee10b4f8015e443630224e23ace3ae797cd61c381512ced44e58c3c79bc64ee",
+    "measurements": {
+      "triangles": 42708,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5999490278398905,
+        "y": 1.015746150436754,
+        "z": 0.6418580421459583
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Rough shading inside rear headrest openings"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B0735X2M1J",
+    "title": "AmazonBasics Leather-Padded, Ergonomic, Adjustable, Swivel Office Desk Chair with Armrest, White",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "PU upholstery (faux leather)",
+      "White",
+      "Modern"
+    ],
+    "sha256": "3369abde10f4570d1dea98d2a971651e4fa8acb0e8c8b862322975ac812d7b05",
+    "measurements": {
+      "triangles": 67173,
+      "texturePixels": 25165824,
+      "sizeMeters": {
+        "x": 0.7385129630565643,
+        "y": 1.0036900043487549,
+        "z": 0.7169104516506195
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07QL23R78",
+    "title": "AmazonBasics Modern Adjustable Low Back Armless Ribbed Task Chair",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [],
+    "sha256": "f0e8b075459b5d0b234389abdccb872ef47705fb7f831c6275deb295a92ffadf",
+    "measurements": {
+      "triangles": 47912,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5689173466300128,
+        "y": 0.7500882596474201,
+        "z": 0.5417538343893719
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07BZQQP5G",
+    "title": "Amazon Brand – Rivet Fun Contemporary Office Desk Chair, 36\"-39\"H, Grey/Black",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Metal",
+      "Green/Black"
+    ],
+    "sha256": "0f7408d4685c064f94d3bb98681bfe1dfd2e9bd0896fc86079f0c0002a6fffa0",
+    "measurements": {
+      "triangles": 64564,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.5968484878540039,
+        "y": 0.8106046319007874,
+        "z": 0.6955640316009521
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Slightly jagged rim around the backrest"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07HGGVRCZ",
+    "title": "AmazonBasics Multi-Purpose Office Drafting Spa Stool with Adjustable Foot Rest and Wheels - Beige",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Foam, Plywood, Steel,, PP",
+      "Beige",
+      "Drafting Stool with Foot Rest"
+    ],
+    "sha256": "383ba5facdc614230df1d2c4f5ae4aad71050966f20a0ecd06ecf8bc372e2c51",
+    "measurements": {
+      "triangles": 39464,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6090842485427856,
+        "y": 1.0801390409469604,
+        "z": 0.6164578199386597
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07L3XD93D",
+    "title": "AmazonBasics Classic Office Desk Computer Chair - Adjustable, Swiveling, Ultra-Soft Microfiber - Black, Lumbar Support",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Microfiber",
+      "Black",
+      "Adjustable, Swiveling"
+    ],
+    "sha256": "00da2999f7b8168a3d9d2861f769ae6ee25c61e0be6f990184c9862d9b84e7b5",
+    "measurements": {
+      "triangles": 37840,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6667500208388336,
+        "y": 1.104899929093009,
+        "z": 0.7238999619473323
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Speckled stitching along the low rear edge"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B076Z2X6M5",
+    "title": "Rivet Vibe Swivel Fabric Office Chair, 25.2\"W, Light Grey",
+    "category": "chair",
+    "subtype": "office",
+    "tags": [
+      "Rayon",
+      "Grey"
+    ],
+    "sha256": "de5445f0c2060a8044346355917700d66a20a45435992db2306f620e6380d106",
+    "measurements": {
+      "triangles": 5102,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6284138560295105,
+        "y": 0.7604918479919434,
+        "z": 0.6228313744068146
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07TMH6289",
+    "title": "AmazonBasics LeatherSoft Kids/Youth Recliner with Armrest Storage, 5+ Age Group, Light Blue",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Leather",
+      "Light Blue"
+    ],
+    "sha256": "deb4cf76d76dde7966d21bd76b03386835b6225ee6e33d1bcf6f964c1dd441af",
+    "measurements": {
+      "triangles": 52974,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6801214218139648,
+        "y": 0.7017596364021301,
+        "z": 0.7090519964694977
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Small dark gap at the arm-to-back join"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07F2X8K62",
+    "title": "Amazon Brand – Ravenna Home Radford Modern Curved Arm Accent Chair, 28.15\"W",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [],
+    "sha256": "107d719244a837b15cb6cac056eac181f00e36ec540abac54b5ea51134555b14",
+    "measurements": {
+      "triangles": 10922,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.7150100469589233,
+        "y": 1.009973168373108,
+        "z": 0.8633980453014374
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B075NR8HWJ",
+    "title": "Amazon Brand Movian Dofsan Chair 100 x 93 x 86 cm Grey",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Chair"
+    ],
+    "sha256": "63a559fc705b949a954ae38a6ca77c47646b0c77c6277c1d9d99efe80570209d",
+    "measurements": {
+      "triangles": 9716,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.999997973442078,
+        "y": 0.8597900132584757,
+        "z": 0.9298939337457529
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Slight aliasing along the upper upholstery seams"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07DBHCKHY",
+    "title": "Amazon Brand – Ravenna Home Tufted Armless English Roll Traditional Accent Chair, 26.8\"W, Merlot Red",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Wood",
+      "Merlot",
+      "Glam"
+    ],
+    "sha256": "eb2dcd36b0da135ce867c5684a2a220a3bdce833c9c43dcf904b5692be782cd8",
+    "measurements": {
+      "triangles": 37773,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5815505981445312,
+        "y": 0.7500457763671875,
+        "z": 0.6048920452594757
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Sparse light speckles on the rear upholstery seam"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B071PDYKYB",
+    "title": "Amazon Brand – Stone & Beam Lummi Modern Armless Living Room Accent Chair, 21.6\" W, Shell",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Polyester fabric; Wood frame",
+      "Shell",
+      "Transitional"
+    ],
+    "sha256": "ad0273da06acba1fae8e6eec718ecf872630821dbb95a3bd0fc1a7eaf1979438",
+    "measurements": {
+      "triangles": 7680,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5206632614135742,
+        "y": 0.832770824432373,
+        "z": 0.7536028623580933
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07QFRSLZB",
+    "title": "Amazon Brand – Rivet Contemporary Channel-Back Dining Chair, 35\"H, Ivory, Set of 2",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Textile",
+      "Ivory"
+    ],
+    "sha256": "8d54be0a840364e07c9ed29dbc5d6e9817e14a26a7bbf0cab65b261affab09a1",
+    "measurements": {
+      "triangles": 23648,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.47981514036655426,
+        "y": 0.9003188610076904,
+        "z": 0.5936400294303894
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07QTD9VPM",
+    "title": "Amazon Brand - Movian Arendsee Set of 2 Dining Chairs, 55 x 48.5 x 85 cm, Light grey",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "fabric",
+      "Light Grey",
+      "Set of 2 Bar Stools"
+    ],
+    "sha256": "c2c9e55a799ea28019deedadfcefe25dc0e4e9e932c8a8650b79e43bbc549ea5",
+    "measurements": {
+      "triangles": 47932,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.4744825816121252,
+        "y": 0.8632976739374804,
+        "z": 0.5489785449485249
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07JY3NNPK",
+    "title": "Amazon Brand – Stone & Beam Pinebrook Traditional Recliner, Fabric, 39\"W, Stone",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Textile",
+      "Stone"
+    ],
+    "sha256": "316f9e822bced6c7f138b411f41b0a8c49a1baacb0d45c9b5f998bd550fec2c9",
+    "measurements": {
+      "triangles": 46186,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.9776658415794373,
+        "y": 1.0612200498580933,
+        "z": 0.9050312638282776
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07B4M364Y",
+    "title": "Amazon Brand – Stone & Beam Appleton Farmhouse Recliner, 35\"W, Khaki",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "stone",
+      "Khaki"
+    ],
+    "sha256": "7b2bfd07ca610374098381e6914fa906efc3562d5c28569e4b2d8e7a20d4e1c3",
+    "measurements": {
+      "triangles": 43932,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.9429216384887695,
+        "y": 1.1582273244857788,
+        "z": 1.0586349070072174
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Tiny dark spots and seam aliasing low on the chair back"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B075X33RZL",
+    "title": "Amazon Brand – Stone & Beam Larkin Living Room Accent Swivel Chair, 30\"W, Melrose Blue",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "stone",
+      "Melrose Blue",
+      "Transitional"
+    ],
+    "sha256": "2812eb13ce13535c3b70a70edbc237654059697649db0a86eaf07f91cbc468f9",
+    "measurements": {
+      "triangles": 22152,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.7499299645423889,
+        "y": 0.9394099712371826,
+        "z": 0.8696629703044891
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Thin and slightly rough-looking exposed swivel base in the low view"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07K7LZVPT",
+    "title": "Alcove - Hayes Helena - Set of 2 solid wood armchairs with upholstered seat, lacquered beech",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Y"
+    ],
+    "sha256": "ba7289e2835ff30bb75f74e0fc1286343bbd3a060bf56a01a3eff380debeb7b0",
+    "measurements": {
+      "triangles": 8544,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.4599939414252458,
+        "y": 1.026921752324298,
+        "z": 0.47396398456469735
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Small stepped edges on the thin wooden back slats"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07DBDZ3WW",
+    "title": "Amazon Brand – Ravenna Home Contemporary Faux Leather Nailhead Wingback Accent Chair, 28.5\"W, Black",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Faux Leather",
+      "Black"
+    ],
+    "sha256": "e756b0c42334ad7346cf2f49e63fd007127bef9254c27284e32cde67d15b1876",
+    "measurements": {
+      "triangles": 20076,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.7031005024909973,
+        "y": 1.142382025718689,
+        "z": 0.7993645966053009
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B00EUL2B16",
+    "title": "Ashley Furniture Signature Design - Leahlyn Dining Upholstered Side Chair - Pierced Splat Back - Set of 2 - Medium Brown",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Made of veneers wood and engineered wood",
+      "Pierced Splat Back",
+      "Contemporary"
+    ],
+    "sha256": "b3b9085c1efb70d49ae5c9a7cb88cf846f7e37ae12f71652be65dd2d54b533f7",
+    "measurements": {
+      "triangles": 13924,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.45719994410808457,
+        "y": 0.9651998836040226,
+        "z": 0.5841999901081077
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07DBDQLF2",
+    "title": "Amazon Brand – Ravenna Home Kaiden Patterned Nailhead Accent Chair, 33\"W, Blue Moroccan",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Polyester",
+      "Blue Morrocan"
+    ],
+    "sha256": "da6c42f0df7816f85d7c49da624fd72d8c5619ddf1f641b67ecc007ad87a219a",
+    "measurements": {
+      "triangles": 16218,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.6165635883808136,
+        "y": 0.8165085315704346,
+        "z": 0.6863077282905579
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B082VL7BQ1",
+    "title": "Amazon Brand – Stone & Beam Westview Extra-Deep Down-Filled Leather Accent Chair, 43.3\"W, Dark Grey",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Leather",
+      "Dark Grey"
+    ],
+    "sha256": "3de04242a1a76a44f97eecb41f810f5dd7eed17e451f657a3f391f1a277252c0",
+    "measurements": {
+      "triangles": 50320,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 1.1059585213661194,
+        "y": 0.8068073987960815,
+        "z": 1.0798605680465698
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07DBHCKJ5",
+    "title": "Amazon Brand – Ravenna Home Ryleigh Rounded Mid-Century Barrel Accent Chair, 27.5\"W, Charcoal Grey",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Polyester",
+      "Charcoal Grey",
+      "Transitional"
+    ],
+    "sha256": "ffca5429950e7d57e162d99524c46b82bde09098a69374408d233b62eabec45f",
+    "measurements": {
+      "triangles": 23988,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 0.7981579899787903,
+        "y": 0.8146223425865173,
+        "z": 0.7040156424045563
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07TGC3432",
+    "title": "An Amazon Brand - Movian Arendsee - Set of 2 Dining Chairs, 55 x 55 x 85 cm (L x W x H)",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [],
+    "sha256": "f465bbcd949ff85020193cf1f2e1afff7fbf4200169d0f77bdcbc7887ced8e12",
+    "measurements": {
+      "triangles": 54700,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.4745103716850281,
+        "y": 0.8499999642372131,
+        "z": 0.5496864914894104
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B086JJQQZ3",
+    "title": "Amazon Brand – Ravenna Home Lamberton Curved-Back Dining Chair, Set of 2, 19.5\"W, Beige",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Beige",
+      "Without Nailheads"
+    ],
+    "sha256": "483e9f9cf6725b13bd130b45dbf66ded3b56b1b4cf471d008569c7dad6ad5fc8",
+    "measurements": {
+      "triangles": 9772,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.49529996514320374,
+        "y": 0.901699960231781,
+        "z": 0.6095999777317047
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Rear side seam shows minor aliasing"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B085FJW92H",
+    "title": "Ravenna Home Alpine Upholstered High-Leg Recliner Chair, 39\"W, Steel Blue",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Light Blue",
+      "Transitional"
+    ],
+    "sha256": "91921565c604f1fc84fa4b06907eda669d4766448f528ccd526d074dc97bc7ee",
+    "measurements": {
+      "triangles": 43584,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.7849798202514648,
+        "y": 1.067185640335083,
+        "z": 0.9881940484046936
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Dark gap below the rear upholstery flap in the low view"
+      ]
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07B4MPXKJ",
+    "title": "Amazon Brand – Stone & Beam Andover Modern Living Room Accent Chair, 38\"W, Dark Tan",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "stone",
+      "Dark Tan"
+    ],
+    "sha256": "95cc0589f69e70a02a89d54fd01658196ea8484a88e73a0d09f72fea22b8787b",
+    "measurements": {
+      "triangles": 15812,
+      "texturePixels": 12582912,
+      "sizeMeters": {
+        "x": 1.106776773929596,
+        "y": 0.9873960614204407,
+        "z": 0.9587925374507904
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B08G1YWN8L",
+    "title": "Movian Wendy Dining Chair",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Oak"
+    ],
+    "sha256": "cb447bff1a0b04907b12282ba095eff0b8ffbf0eb660e88a51afe7bb9d65695d",
+    "measurements": {
+      "triangles": 41200,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.5699999928474426,
+        "y": 0.8299999833106995,
+        "z": 0.5900000035762787
+      }
+    },
+    "verdict": {
+      "quality": 5,
+      "branding": false,
+      "defects": []
+    },
+    "pipelineVersion": 1
+  },
+  {
+    "nativeId": "B07QCMBCXJ",
+    "title": "Amazon Brand – Rivet Slade Contemporary Living Room Accent Swivel Chair, 27\"W, Canary",
+    "category": "chair",
+    "subtype": "other",
+    "tags": [
+      "Polyester",
+      "Canary"
+    ],
+    "sha256": "f976374f4488a9f73e49ff02040a312a4db37e8a57cce1fa7faf79478c9c0f14",
+    "measurements": {
+      "triangles": 42450,
+      "texturePixels": 50331648,
+      "sizeMeters": {
+        "x": 0.6504583358764648,
+        "y": 0.7228198051452637,
+        "z": 0.6649684309959412
+      }
+    },
+    "verdict": {
+      "quality": 4,
+      "branding": false,
+      "defects": [
+        "Minor unevenness on the piping and lower edge of the chair back"
+      ]
+    },
+    "pipelineVersion": 1
+  }
+]

@@ -14,6 +14,7 @@ import {
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
+import { ABO_HOST, isAboGlbUrl } from "../curation/schema.js";
 import { sizeMeters, type SizeMeters } from "../gltf-size.js";
 import { THREENATIVE_FILE_PATH, ThreeNativeCatalogClient } from "../threenative/client.js";
 
@@ -24,6 +25,7 @@ export type DirectAssetProvider =
   | "smithsonian"
   | "game-icons"
   | "polyfork"
+  | "abo"
   | "kenney"
   | "itch"
   | "threenative"
@@ -73,6 +75,7 @@ const PROVIDER_HOSTS: Record<DirectAssetProvider, ReadonlySet<string>> = {
   smithsonian: new Set(["3d-api.si.edu"]),
   "game-icons": new Set(["game-icons.net"]),
   polyfork: new Set(["polyfork.dev"]),
+  abo: new Set([ABO_HOST]),
   kenney: new Set(["kenney.nl"]),
   itch: new Set(),
   threenative: new Set(),
@@ -101,6 +104,7 @@ function validateInitialUrl(provider: DirectAssetProvider, url: URL): boolean {
     return false;
   }
   if (provider === "unity-labs-vfx") return url.hostname === "github.com" && url.search === "" && /^\/ThreeNativeHQ\/threenative-asset-mcp\/releases\/download\/vfx-flipbooks-v1\/[a-z0-9-]+\.webp$/.test(url.pathname);
+  if (provider === "abo") return isAboGlbUrl(url);
   if (provider === "ambientcg") {
     return (
       url.hostname === "ambientcg.com" && url.pathname === "/get" && url.searchParams.has("file")
@@ -450,7 +454,10 @@ export class DirectAssetDownloader {
       }
       if (provider === "unity-labs-vfx" && current.hostname === "github.com" && !validateInitialUrl(provider, current))
         throw new DirectAssetDownloadError("ASSET_DOWNLOAD_URL_REJECTED", "The release redirect left its pinned download contract.");
-      if (provider === "polyfork" && !isPolyforkCdnPath(current.pathname))
+      if (
+        (provider === "polyfork" && !isPolyforkCdnPath(current.pathname)) ||
+        (provider === "abo" && !isAboGlbUrl(current))
+      )
         throw new DirectAssetDownloadError(
           "ASSET_DOWNLOAD_URL_REJECTED",
           "The provider redirect left its official download contract.",
