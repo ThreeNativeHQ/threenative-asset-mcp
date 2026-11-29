@@ -140,6 +140,7 @@ export interface AudioInspectorOptions {
   /** Extra roots a caller may inspect, beyond the canonical audio download directory. */
   inspectRoots?: string[];
   audioDir?: string;
+  spectrograms?: boolean;
   /** Overridden only by tests that need a fake inspector; production resolves the pinned package. */
   inspectorBin?: string;
 }
@@ -148,6 +149,7 @@ export class AudioInspector {
   private readonly audioDir: string;
   private readonly extraRoots: string[];
   private readonly inspectorBinOverride: string | undefined;
+  private readonly spectrograms: boolean;
 
   constructor(options: AudioInspectorOptions = {}) {
     this.audioDir = resolve(
@@ -164,6 +166,7 @@ export class AudioInspector {
     // The launch directory is included by default so an agent can inspect the game it is working in.
     this.extraRoots = [...configured, process.cwd()].map((entry) => resolve(entry));
     this.inspectorBinOverride = options.inspectorBin;
+    this.spectrograms = options.spectrograms ?? true;
   }
 
   /** Absolute path of the pinned inspector's declared binary. Never `npx`, never a shell lookup. */
@@ -429,7 +432,8 @@ export class AudioInspector {
     return new Promise((done, fail) => {
       execFile(
         process.execPath,
-        [bin, "audio", "--root", workDir, "--expect", "expect.json", "--out", outDir],
+        [bin, "audio", "--root", workDir, "--expect", "expect.json", "--out", outDir,
+          ...(this.spectrograms ? [] : ["--no-spectrograms"])],
         {
           timeout: INSPECT_LIMITS.timeoutMs,
           maxBuffer: INSPECT_LIMITS.maxOutputBytes,

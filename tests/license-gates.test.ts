@@ -148,6 +148,7 @@ it("looks up a Studio audio licence before serving any audio bytes", async ({ on
   const fetch = vi.fn<typeof globalThis.fetch>(async (request, init) => {
     const { pathname } = new URL(String(request));
     if (pathname.endsWith("catalog.json")) return Response.json({ items: [] });
+    if (pathname.endsWith("/metadata")) return new Response(null, { status: 404 });
     if (pathname.endsWith("/search")) return Response.json({ items: [
       { id, prompt: "Quiet sigh", tags: "", hasPreview: false, type: "audio", origin: "custom", license: "CC-BY-NC-4.0", provider: "upload" },
       { id: "55555555-6666-4777-8888-999999999999", prompt: "Unlabelled sigh", tags: "", hasPreview: false, type: "audio", origin: "custom", provider: "upload" },
@@ -170,6 +171,8 @@ it("looks up a Studio audio licence before serving any audio bytes", async ({ on
   const handler = createAudioDownloadHandler(catalog, tn);
   const denied = await handler(input);
   expect(JSON.parse(denied.content[0]!.text).code).toBe("ASSET_LICENSE_RESTRICTED");
+  expect(fetch.mock.calls.some(([request, init]) => String(request).endsWith(id) && init?.method === "HEAD"))
+    .toBe(true);
   expect(fetch.mock.calls.filter(([request, init]) => String(request).endsWith(id) && init?.method !== "HEAD"))
     .toHaveLength(0);
   const allowed = await handler({ ...input, allowNonCommercial: true });

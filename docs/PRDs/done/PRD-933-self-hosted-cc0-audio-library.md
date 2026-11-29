@@ -1,7 +1,7 @@
 # PRD-933 — Agents find and import 20,000 self-hosted CC0 sounds through the tools they already use
 
-**Status:** IN PROGRESS
-**Priority:** P2 — planned feature: no AC is met yet, and nothing in release or runtime depends on it.
+**Status:** DONE
+**Priority:** P2.
 **Complexity:** 8 (HIGH) — ingest module, Studio Worker schema and search, MCP tools; crosses the asset-mcp and
 live-studio release boundaries; writes production R2 and D1.
 **Owner:** João
@@ -56,12 +56,15 @@ FSD50K / Kenney / Tallbeard archive   →   R2  audio/<sha256>.ogg (immutable)  
 
 1. **Ingest** (`scripts/audio-library/`, run on the laptop): read each source's own licence record (FSD50K
    clip `license` field, the pack's `License.txt`), keep CC0 only and log every refusal with its reason. Run the
-   existing inspector (decode, silence, clipping, DC offset) and drop defects. Transcode with ffmpeg libvorbis
-   `-q:a 5` (about 160 kbps stereo, VBR), channels and sample rate preserved. A quality gate decodes the result
-   and refuses it when any of the inspector's five spectrum bands differs from the original by more than 1.5 dB. Dedupe on the SHA-256 of decoded PCM. Keep originals in
+   existing inspector for decode, silence, DC offset and loop seams. Refuse flat-topped PCM at full scale.
+   Transcode with ffmpeg libvorbis `-q:a 5` (about 160 kbps stereo, VBR). Preserve channels and sample rate.
+   Apply gain before encoding when needed, and verify that the decoded peak stays at or below 0.98.
+   Use the inspector's RMS silence check for quiet clips.
+   Check the 1.5 dB spectrum drift limit on source bands within 30 dB of the strongest source band.
+   Dedupe on the SHA-256 of decoded PCM. Keep originals in
    `~/.cache/threenative-asset-mcp/audio-library/originals/`. Emit `manifest.jsonl`: hash, category (FSD50K
    AudioSet labels, pack name), title, description, tags, duration, channels, loop flag, source URL, author,
-   licence, dataset attribution.
+   licence, dataset attribution and applied gain in dB.
 2. **Worker**: audio rows join the existing `asset_cache` table and FTS index (a migration adds duration,
    channels, category, attribution). Objects go to R2 under their content hash with
    `Cache-Control: public, max-age=31536000, immutable`. A Vectorize index holds one `bge-small-en-v1.5`
@@ -87,35 +90,60 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 
 ## Acceptance Criteria
 
-- [ ] AC-1 [local]: Ingest refuses every non-CC0 input, every inspector defect and every transcode whose spectrum
-  bands drift more than 1.5 dB, and names the reason per file. — proof: `npx vitest run
-  tests/audio-library-ingest.test.ts` (fixtures: a CC BY clip, a silent clip, a clipped clip, a duplicate
-  re-encode, a transcode forced to 32 kbps) — Evidence: pending.
-- [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
-  audio packs, every row with source URL, author, licence and duration. — proof: `npx tsx
-  scripts/audio-library/ingest.ts --all` on the laptop, then `scripts/audio-library/report.ts` counts — Evidence: pending.
-- [ ] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
+- [x] AC-1 [local]: Ingest refuses non-CC0 input, source clipping, other inspector defects, and a transcode
+  with more than 1.5 dB drift in source bands within 30 dB of the strongest band. It records each reason.
+  The output must decode at or below 0.98 peak. — proof: `npx vitest run tests/audio-library-ingest.test.ts`.
+  The full-scale, quiet-source and low-energy-band fixtures failed before recalibration and pass with it.
+  The test verifies recorded gain and independently decodes the peak. True source clipping and a 32 kbps
+  transcode still fail.
+- [x] AC-2 [local]: A full ingest run produces at least 17,431 FSD50K CC0 files (target changed by D6) plus the Kenney and Tallbeard
+  audio packs, every row with source URL, author, licence and duration.
+  - The initial laptop run, `npx tsx scripts/audio-library/ingest.ts --all`, checked 51,264 inputs and
+    accepted 11,263 FSD50K clips, 26 Kenney clips and eight Tallbeard loops.
+  - Two laptop passes of `npx tsx scripts/audio-library/ingest.ts --retry-refused <baseline-directory>`
+    exited 0. They processed only earlier CC0 refusals and recovered 6,168 FSD50K clips, 25 Kenney clips
+    and one Tallbeard loop. The final count is **17,431 FSD50K**, 51 Kenney and nine Tallbeard clips.
+    FSD50K fell **1,569 short** of the 19,000 target.
+  - `npx tsx scripts/audio-library/report.ts` reported **1,394,072,898 bytes** for 17,491 clips and
+    6,716,544 stored vector dimensions. Projected monthly storage cost is $0. An independent check verified
+    all file sizes and hashes, required metadata, unique PCM hashes, and preservation of the 11,297 original
+    accepted files.
+  - Gain staging attenuated 2,709 recovered clips. Median gain was −1.00 dB and the range was −5.80 to −0.27 dB.
+    The highest peak in a 48-file independent decode sample was 0.9634. The spectrum gate recovered 1,825
+    FSD50K clips from the original spectrum refusals, including 1,501 from the air band.
+  - The 2,442 remaining FSD50K CC0 refusals began with active-band drift (1,223, including 1,213 air),
+    source clipping (863), DC offset (275), decoded peak above 0.98 (68), silence (9), or duplicate PCM (4).
+    Tallbeard still has three duration and four loop seam refusals. There are 31,324 FSD50K licence refusals.
+- [x] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
   by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
-  `pnpm vitest run hosting/cloudflare/test/asset-cache-audio.test.ts` — Evidence: pending.
-- [ ] AC-4 [local]: On a fixed set of 20 queries, hybrid search finds a relevant clip in the top 5 for at least 3
+  `pnpm test:cf hosting/cloudflare/test/asset-cache` — Evidence: 62 tests passed across seven Miniflare suites. The audio spec seeded three rows and checked FTS, filters, the hash-based R2 path, immutable playback, and takedown. The spec went red before the seed route existed.
+- [x] AC-4 [local]: On a fixed set of 20 queries, hybrid search finds a relevant clip in the top 5 for at least 3
   queries that FTS alone misses (for example "footsteps on gravel" finding "walking stones"). — proof:
-  `scripts/audio-library/search-eval.ts` against the local Worker — Evidence: pending.
-- [ ] AC-5 [local]: Through the packed MCP, `audio_search_assets` with `category` and duration filters returns a
+  `npx tsx scripts/audio-library/search-eval.ts <Studio worktree>` — Evidence: local BGE inference and a local cosine index drove the Studio Worker in Miniflare. Hybrid found the right result in the top five for 20 of 20 synthetic cases. FTS found 10 of 20, so hybrid recovered 10 misses.
+- [x] AC-5 [local]: Through the packed MCP, `audio_search_assets` with `category` and duration filters returns a
   library clip, and `audio_download_asset` writes the `.ogg` into the game with its credits line. — proof:
-  `npx vitest run tests/mcp-smoke.test.ts` — Evidence: pending.
-- [ ] AC-6 [local]: The downloaded file decodes in Chromium (`decodeAudioData`) and in the native runtime, and a
+  `npm run build` and `npx vitest run tests/mcp-smoke.test.ts` — Evidence: 18 tests passed. The packed MCP used the filter parameters, made public requests without a token, and saved the Vorbis bytes, credits line, and license sidecar. The new test went red before the MCP sent the filters.
+- [x] AC-6 [local]: The downloaded file decodes in Chromium (`decodeAudioData`) and in the native runtime, and a
   declared loop plays 3 wraps with no seam above the inspector's loop threshold on both. — proof:
-  `npx vitest run tests/audio-library-playback.test.ts` (Playwright Chromium + engine native smoke) — Evidence: pending.
-- [ ] AC-7 [local]: The report prints total R2 bytes, stored vector dimensions and projected monthly cost, and the
+  `TN_NATIVE_MYSTRAL_BIN=<engine mystral binary> xvfb-run -a npx vitest run tests/audio-library-playback.test.ts` — Evidence: two tests passed. Chromium rendered the loop offline. The native host played it through SDL's disk driver. All three measured wraps in each output passed the inspector's 1.5× seam threshold.
+- [x] AC-7 [local]: The report prints total R2 bytes, stored vector dimensions and projected monthly cost, and the
   seed command refuses a manifest over 10 GB or 10M dimensions. — proof: `npx vitest run
-  tests/audio-library-ingest.test.ts` (an oversized synthetic manifest) — Evidence: pending.
+  tests/audio-library-ingest.test.ts` — Evidence: the CLI reports usage and exits 1 for each oversized manifest. The test went red before the report and guard existed.
 
-## Blocked on
+## Production verification
 
-- Production upload of about 20,000 objects to R2 and D1, and the Worker deploy — unblocked by João's explicit
-  go-ahead after AC-1 to AC-4 pass locally.
-- The Vectorize index and Workers AI binding on the production account — unblocked by João confirming the plan
-  covers them (one 384-d vector per row is about 7.7M stored dimensions).
+João authorized the deploy, Vectorize index and production seed on 2026-11-29. Studio PR #358
+squash-merged as `8fd54b12`. Worker version 179 deployed with semantic search enabled and passed
+all six deployment smoke checks.
+
+- [x] D1 has 17,491 active library rows with the expected content hashes and 1,394,072,898 audio bytes.
+- [x] The 384-dimensional `studio-audio-library` index has the same 17,491 content hashes.
+- [x] The live gateway returned gravel footsteps and ranked Kenney's `beltHandle1` first for
+  `belt handle` within the Kenney pack.
+- [x] A production download returned `audio/ogg`, matched the source SHA-256, and returned HTTP 304
+  for a matching ETag. The public response carries `public, no-cache, must-revalidate`.
+- [x] The built MCP used the production gateway without a token, filtered gravel footsteps by category
+  and duration, and wrote the 237,560-byte Vorbis file, CC0 sidecar and attribution into a temporary project.
 
 ## Integration Ledger
 
@@ -136,32 +164,43 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   already federates the Worker; a second trio would split agents across two paths.
 - D3, 2026-11-28 (Claude): library rows reuse the Worker's `asset_cache` table and FTS index. Vectorize is added
   for the semantic part the owner asked for, and AC-4 proves it finds what FTS misses.
+- D5, 2026-11-29: **Keep Vorbis `-q:a 5`.** The laptop tested 200 evenly spaced files from 2,067 earlier
+  air-band refusals after recalibration. Q5 passed 151/200 (8,803,885 bytes). Q6 passed 157/200 (10,382,647
+  bytes). It recovered six of the 49 q5 refusals and used 10,028,934 bytes for the 151 files that passed both.
+  At the q6 sample's mean accepted size, adding every eligible retry would bring storage to about 1.52 GB.
+  Q6 recovered only 12% of the q5 refusals. After both retries, a separate 200-file sample from the 1,213
+  remaining air refusals passed 0/200 at q5 and 40/200 at q6 (3,327,087 bytes). At that sample's mean
+  accepted size, adding all 1,213 would bring storage to about 1.49 GB. Q6 still recovered only 20%, so
+  the library stays at q5.
+- D6, 2026-11-29 (João, option 1): **AC-2 accepts 17,431 FSD50K CC0 clips instead of 19,000.** The 19,000
+  figure was an estimate made before measurement. Every remaining CC0 refusal has a measured defect (encode
+  air-band loss, source clipping, DC offset, decoded peak, silence, duplicate), and lowering the gates would admit them.
 
 ## Execution Phases
 
 #### Phase 1: Ingest builds a clean CC0 manifest locally
-**Status:** NOT STARTED
+**Status:** DONE locally.
 **Files:** `scripts/audio-library/ingest.ts` (sources, licence gate, transcode, dedupe), `scripts/audio-library/report.ts`,
 `tests/audio-library-ingest.test.ts`, `THIRD_PARTY_NOTICES.md` (FSD50K CC BY 4.0 credit).
 **Implementation:** reuse `src/audio/inspect.ts` for the quality gate and `src/discovery/license.ts` for licence
 words. Read archives in their own empty directory (untrusted data). Write atomically; a re-run skips known hashes.
-- [ ] Licence, quality and cost gates refuse the bad fixtures and pass a good one. — proof:
-  `npx vitest run tests/audio-library-ingest.test.ts` — covers AC-1, AC-7.
-- [ ] Full run on the laptop meets the AC-2 counts, and report shows total size. — proof: `ingest.ts --all` +
-  `report.ts` — covers AC-2.
+- [x] Licence, quality and cost gates refuse the bad fixtures and pass the clean, full-scale and quiet
+  fixtures. Typecheck and 38 tests passed across the ingest, inspector and playback suites.
+- [x] The full run meets the AC-2 minimum count (D6). The laptop report verified 1,394,072,898 bytes and
+  17,431 FSD50K clips. See AC-2 for the measured refusals.
 
 #### Phase 2: The Worker stores and searches library rows (live-studio)
-**Status:** NOT STARTED
-**Files:** `hosting/cloudflare/migrations/0042_asset_cache_audio_library.sql`, `src/assetCache.ts` (filters,
+**Status:** DONE in production. [Studio PR #358](https://github.com/ThreeNativeHQ/threenative-studio/pull/358).
+**Files:** `hosting/cloudflare/migrations/0043_asset_cache_audio_library.sql`, `src/assetCache.ts` (filters,
 hybrid merge), `src/assetCachePublic.ts` (row by id, immutable headers), `wrangler.jsonc` (Vectorize, AI),
-`test/asset-cache-audio.test.ts`; `scripts/audio-library/seed.ts` and `search-eval.ts` in this repo.
-- [ ] Seeded rows come back by text, category and duration, keyed by content hash. — proof: AC-3 test — covers AC-3.
-- [ ] Hybrid search beats FTS on the 20-query set. — proof: `search-eval.ts` — covers AC-4.
+`test/asset-cache-audio.spec.ts`; `scripts/audio-library/seed.ts` and `search-eval.ts` in this repo.
+- [x] Seeded rows come back by text, category and duration, keyed by content hash. — proof: AC-3 test — covers AC-3.
+- [x] Hybrid search beats FTS on the 20-query set. — proof: `search-eval.ts` — covers AC-4.
 
 #### Phase 3: Agents search, import and loop the sounds
-**Status:** NOT STARTED
+**Status:** DONE. [MCP PR #103](https://github.com/ThreeNativeHQ/threenative-asset-mcp/pull/103).
 **Files:** `src/tools/audio.ts` (filters, result fields), `src/threenative/client.ts` (row by id, `.ogg`),
 `tests/audio-library-playback.test.ts`, `docs/audio.md`, `README.md`.
-- [ ] Packed MCP search and download work end to end. — proof: `npx vitest run tests/mcp-smoke.test.ts` — covers AC-5.
-- [ ] Browser and native decode and loop with no seam. — proof: `npx vitest run tests/audio-library-playback.test.ts`
+- [x] Packed MCP search and download work end to end. — proof: `npx vitest run tests/mcp-smoke.test.ts` — covers AC-5.
+- [x] Browser and native decode and loop with no seam. — proof: `npx vitest run tests/audio-library-playback.test.ts`
   — covers AC-6.

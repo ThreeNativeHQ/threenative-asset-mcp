@@ -11,13 +11,17 @@ Game audio:
 - `audio_list_sources` — lists the ten supported audio libraries, best uses,
   official browse pages, license/attribution cautions, and honest download
   capability (`curated-direct` or `provider-page`).
-- `audio_search_assets` — searches only the curated packs with stable official
-  direct URLs. Results preserve license, commercial-use, attribution, source,
-  size (when known), and redistribution metadata.
+- `audio_search_assets` — searches ThreeNative's audio catalog and curated packs
+  with official direct URLs. The public library requires no token. Library
+  results include categories, duration in seconds, channel count, a loop flag,
+  a preview URL, and source credits. Use `category`, `minDurationSeconds`, and
+  `maxDurationSeconds` to filter library sounds. Catalogs that lack those fields
+  are excluded when you use these filters.
 - `audio_download_asset` — downloads a catalog asset by ID after
-  `acceptLicense: true`. It uses an HTTPS host allowlist, validates every
-  redirect, streams with a byte cap, writes atomically without overwrite, and
-  returns the local path, byte size, and SHA-256.
+  `acceptLicense: true`. For a library sound, it checks the Vorbis bytes against
+  the catalog hash, writes the `.ogg` to `assets/threenative/` in the game, and
+  records the original source and dataset credit in `CREDITS.md` and a license
+  sidecar. It returns the local path, byte size, and SHA-256.
 - `audio_inspect_asset` — measures one local WAV, Ogg, MP3, or FLAC with the
   pinned `@threenative/playtest` inspector: decode integrity, silence floor,
   peak ceiling, DC offset, a five-band spectrum, the loop seam of a **declared**
@@ -30,6 +34,47 @@ Game audio:
   the original response plus a PCM16 WAV, and runs the same inspection
   automatically. Reusing a `requestId` returns the saved result instead of
   charging again.
+
+## Audio formats
+
+| Source | Format | Playback check |
+|---|---|---|
+| ThreeNative CC0 library | Ogg Vorbis, `-q:a 5` | Chromium and the native runtime decode the file and play three clean loop wraps in `tests/audio-library-playback.test.ts`. |
+| Existing ThreeNative audio seeds and Studio cache | WAV | Existing downloads keep their WAV format. |
+| Other curated sources | Provider file or archive | Check the result with `audio_inspect_asset`. |
+
+### Build the library locally
+
+From the MCP checkout, run `npx tsx scripts/audio-library/ingest.ts --all` on a
+machine with curl and ffmpeg. It keeps archives and originals under
+`~/.cache/threenative-asset-mcp/audio-library/`. The output contains accepted
+rows in `manifest.jsonl` and reasons for refused rows in `rejected.jsonl`.
+`--packs` runs just the Kenney and Tallbeard packs and writes to the separate
+`pack-ingest/` folder.
+
+Ingest checks source clipping, then applies gain before Vorbis encoding when
+needed. The decoded peak must stay at or below 0.98. The manifest records the
+applied gain as `gainDb`. Ingest checks the 1.5 dB drift limit on bands within
+30 dB of the source's strongest band. Quiet clips can pass when they have signal
+above the silence threshold and meet the other checks.
+
+To retry the earlier refusals, copy `manifest.jsonl` and `rejected.jsonl` into
+a baseline directory, then run
+`npx tsx scripts/audio-library/ingest.ts --retry-refused <baseline-directory>`.
+The retry keeps the accepted files and skips all licence refusals.
+
+Run `npx tsx scripts/audio-library/report.ts [manifest.jsonl] [monthlySearches]`
+to see storage bytes, vector dimensions, and projected storage and search
+cost. Run `npx tsx scripts/audio-library/seed.ts [manifest.jsonl]` to check the
+budget. With `--upload <Worker URL>` and `AUDIO_LIBRARY_OPS_TOKEN`, the same
+command sends the checked rows to the Worker.
+
+For the local hybrid search check, put BAAI's `onnx/model.onnx` and
+`tokenizer.json` in `~/.cache/threenative-asset-mcp/audio-library/bge-small-en-v1.5/`
+as `model.onnx` and `tokenizer.json`. With Node 22, uv, and the Studio worktree's
+dependencies installed, run
+`npx tsx scripts/audio-library/search-eval.ts <Studio worktree>`. The script
+uses synthetic fixtures and runs BGE and the Worker locally. [BAAI model files](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/main).
 
 ## Generating a sound
 

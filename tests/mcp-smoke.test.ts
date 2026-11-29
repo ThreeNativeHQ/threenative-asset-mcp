@@ -5,8 +5,9 @@ import {
   spawn,
   type ChildProcessWithoutNullStreams,
 } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -19,6 +20,7 @@ import { TtlLruCache } from "../src/fab/cache.js";
 import { DirectFabTransport } from "../src/fab/direct-transport.js";
 import { createStderrLogger } from "../src/fab/errors.js";
 import { prerequisiteById } from "../scripts/prerequisites.js";
+import { describeWithTools } from "./helpers/require-tool.js";
 import { writeProjectFolder } from "./helpers/unity-fixtures.js";
 import { assertPinnedPlaywright, pinnedPlaywrightArgument } from "./helpers/packed-consumer.js";
 import { SHADERS, materialYaml, modelImporter, writeCubeFbx } from "./helpers/unity-models.js";
@@ -436,6 +438,68 @@ describe("Phase 5 reliability", () => {
       queryRedacted: true,
     });
   });
+});
+
+describeWithTools(["ffmpeg"], "packed audio library", () => {
+  it("imports a filtered library sound and records its source and dataset credit", async () => {
+    const { command, cwd } = await installPackedPackage();
+    const filename = "a1b2c3d4-1234-4321-8888-0123456789ab";
+    const route = `/api/assets/public/${filename}`;
+    const audio = execFileSync("ffmpeg", [
+      "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
+      "-c:a", "libvorbis", "-q:a", "5", "-f", "ogg", "pipe:1",
+    ]);
+    const sha256 = createHash("sha256").update(audio).digest("hex");
+    const sourceUrl = "https://freesound.org/s/123/";
+    const attribution = "FSD50K, CC BY 4.0";
+    const row = {
+      id: filename, prompt: "Gravel walking", tags: "gravel footsteps", type: "audio",
+      format: "ogg", origin: "custom", provider: "threenative", hasPreview: false,
+      sourceUrl, author: "Fixture author", license: "cc0", attribution,
+      durationSeconds: 1, channels: 1, category: ["Footsteps"], loop: true,
+      contentHash: sha256, byteSize: audio.length, previewUrl: route,
+    };
+    const script = join(cwd, "audio-library-fetch.mjs");
+    await writeFile(script, `
+      const route = ${JSON.stringify(route)};
+      const row = ${JSON.stringify(row)};
+      globalThis.fetch = async (value, options) => {
+        const url = new URL(value);
+        if (url.origin !== "https://gateway.threenative.com" || new Headers(options?.headers).has("authorization"))
+          throw new Error("Only anonymous public catalog requests are expected");
+        if (url.pathname === "/api/assets/cache/search") {
+          const fields = { type: "audio", q: "gravel", category: "Footsteps", minDurationSeconds: "0.5", maxDurationSeconds: "2" };
+          if (Object.entries(fields).some(([key, expected]) => url.searchParams.get(key) !== expected))
+            return Response.json({ error: "Missing search filters" }, { status: 400 });
+          return Response.json({ items: [row], scope: "public" });
+        }
+        if (url.pathname === route + "/metadata") return Response.json(row);
+        if (url.pathname === route) return new Response(Buffer.from(${JSON.stringify(audio.toString("base64"))}, "base64"), {
+          headers: { "content-type": "audio/ogg" },
+        });
+        throw new Error("Unexpected fetch " + url);
+      };
+    `);
+    const { child } = await startInitializedServer({
+      command, cwd, environment: { NODE_OPTIONS: `--import=${pathToFileURL(script)}`, GATEWAY_URL: "", GATEWAY_TOKEN: "" },
+    });
+    const assetId = `threenative-${filename}`;
+    const found = await callTool(child, 2, "audio_search_assets", {
+      source: "threenative", query: "gravel", category: "Footsteps", minDurationSeconds: 0.5, maxDurationSeconds: 2,
+    });
+    expect(found).toMatchObject({ result: { structuredContent: { items: [{
+      id: assetId, category: ["Footsteps"], durationSeconds: 1, channels: 1, loop: true,
+      previewUrl: `https://gateway.threenative.com${route}`, fileName: filename + ".ogg",
+      redistributionAllowed: true,
+    }] } } });
+    const saved = await callTool(child, 3, "audio_download_asset", { assetId, acceptLicense: true, projectRoot: cwd });
+    const path = join(cwd, "assets", "threenative", filename + ".ogg");
+    expect(saved).toMatchObject({ result: { structuredContent: { path, sha256, attributionText: expect.stringContaining(attribution) } } });
+    expect(await readFile(path)).toEqual(audio);
+    expect(await readFile(join(cwd, "CREDITS.md"), "utf8")).toContain(attribution);
+    expect(JSON.parse(await readFile(path + ".license.json", "utf8"))).toMatchObject({ sourceUrl, author: "Fixture author", license: "cc0" });
+    await stopServer(child);
+  }, 60_000);
 });
 
 describe("built stdio package", () => {
