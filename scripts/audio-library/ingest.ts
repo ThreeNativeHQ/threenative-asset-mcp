@@ -236,6 +236,13 @@ export async function retryRefused(
   baseline = root,
 ): Promise<IngestResult> {
   const accepted = await readManifest(join(baseline, "manifest.jsonl"));
+  for (const row of accepted) {
+    const file = row.sha256 + ".ogg";
+    const bytes = await readFile(join(root, "audio", file));
+    if (bytes.length !== row.sizeBytes || hash(bytes) !== row.sha256) {
+      throw new Error(`The local file ${file} does not match the manifest.`);
+    }
+  }
   const previous = (await readFile(join(baseline, "rejected.jsonl"), "utf8")).trim().split("\n")
     .filter(Boolean).map((line) => JSON.parse(line) as Refusal);
   const rejected = previous.filter(({ reason }) => reason.startsWith("License "));

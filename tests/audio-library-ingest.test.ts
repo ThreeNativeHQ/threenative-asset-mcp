@@ -110,10 +110,23 @@ describeWithTools(["ffmpeg"], "audio library ingest", () => {
       ...first.rejected, { file: next.file, source: next.source, reason: "headroom: clip.ogg peak 1.05 exceeds 0.980" },
     ].map((row) => JSON.stringify(row)).join("\n") + "\n");
     function unread(): never { throw new Error("This input should be skipped"); }
-    const retried = await retryRefused(root, [{ ...existing, read: unread }, { ...nonCc0, read: unread }, next]);
+    const inputs = [{ ...existing, read: unread }, { ...nonCc0, read: unread }, next];
+    const acceptedPath = join(root, "audio", first.accepted[0]!.sha256 + ".ogg");
+    const originalBytes = await readFile(acceptedPath);
+    const manifestPath = join(root, "manifest.jsonl");
+    const originalManifest = await readFile(manifestPath);
+    await rm(acceptedPath);
+    await expect(retryRefused(root, inputs)).rejects.toThrow(/ENOENT/);
+    await writeFile(acceptedPath, Buffer.alloc(originalBytes.length));
+    await expect(retryRefused(root, inputs)).rejects.toThrow(/does not match the manifest/);
+    expect(await readFile(manifestPath)).toEqual(originalManifest);
+
+    await writeFile(acceptedPath, originalBytes);
+    const retried = await retryRefused(root, inputs);
     expect(retried.rejected).toEqual(first.rejected);
     expect(retried.accepted).toHaveLength(2);
     expect(retried.accepted[0]).toEqual(first.accepted[0]);
+    expect(await readFile(acceptedPath)).toEqual(originalBytes);
     expect(retried.accepted[1]?.title).toBe("next.wav");
   });
 
