@@ -1,6 +1,6 @@
 # PRD-945 — Unity Labs fire, smoke and explosion flipbooks as pinned web atlases
 
-**Status:** NOT STARTED
+**Status:** IN PROGRESS
 **Priority:** P3 — AC-1: Brackeys and Kenney particles already cover basic VFX; this adds film-grade flipbooks
 **Complexity:** 3 (LOW) — one conversion script, catalog entries, one release
 **Owner:** João
@@ -37,3 +37,7 @@ entry in the curated VFX catalog makes them searchable and downloadable.
 **Files:** `scripts/pack-vfx-flipbooks.ts`, `src/itch/catalog.ts` or a sibling VFX catalog, `tests/discovery-adapters.test.ts`
 - [ ] Source and CC0 confirmed, atlases published and pinned — proof: `npx tsx scripts/pack-vfx-flipbooks.ts --verify` — covers AC-2.
 - [ ] Search and download through the MCP — proof: `npx vitest run tests/discovery-adapters.test.ts -t unity-labs-vfx` — covers AC-1.
+
+## Decisions
+
+- 2026-11-28: Proceed. [Unity’s original blog](https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks) explicitly releases these sequences under CC0; its [Explosion00 flipbook ZIP](https://unity3d.com/files/labs/downloads/vfx/assets01/Explosion00/Explosion00-flipbooks.zip) returned HTTP 200, `application/zip` (3,170,716 bytes).
