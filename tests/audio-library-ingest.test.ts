@@ -61,13 +61,14 @@ it("reads an FSD-style archive entry that crosses volume boundaries", async ({ o
 });
 
 describeWithTools(["ffmpeg"], "audio library ingest", () => {
-  it("preserves a full-scale source and ignores drift in empty bands", async ({ onTestFinished }) => {
+  it("preserves full-scale and quiet sources and ignores drift in empty bands", async ({ onTestFinished }) => {
     const { ingestAudio } = await import("../scripts/audio-library/ingest.js");
     const root = await mkdtemp(join(tmpdir(), "audio-library-gain-"));
     onTestFinished(() => rm(root, { recursive: true, force: true }));
     const fixtures = [
       ["full-scale.wav", "anoisesrc=color=white:amplitude=1:duration=2:seed=42:sample_rate=44100"],
       ["empty-bands.wav", "aevalsrc=0.3*sin(2*PI*997*t):s=44100:d=2"],
+      ["quiet.wav", "aevalsrc=0.03*sin(2*PI*997*t):s=44100:d=2"],
     ];
     for (const [file, signal] of fixtures) {
       execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", signal!, "-c:a", "pcm_s16le", join(root, file!)]);
@@ -76,9 +77,10 @@ describeWithTools(["ffmpeg"], "audio library ingest", () => {
       ...metadata, file: file!, title: file!, read: () => readFile(join(root, file!)),
     })));
     expect(result.rejected).toEqual([]);
-    const [fullScale, quietBands] = result.accepted;
+    const [fullScale, quietBands, quiet] = result.accepted;
     expect(fullScale?.gainDb).toBeLessThan(0);
     expect(quietBands?.gainDb).toBe(0);
+    expect(quiet?.gainDb).toBe(0);
     const pcm = execFileSync("ffmpeg", [
       "-v", "error", "-i", join(root, "audio", fullScale!.sha256 + ".ogg"), "-f", "f32le", "-c:a", "pcm_f32le", "pipe:1",
     ]);

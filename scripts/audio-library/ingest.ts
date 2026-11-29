@@ -59,8 +59,9 @@ function bandDrift(before: number, after: number): number {
 
 function checked(result: AudioInspectResult, ignorePeak: boolean) {
   const measured = result.measured;
-  const findings = result.findings.filter((finding) =>
-    !(ignorePeak && finding.name === "headroom" && finding.severity === "error" && measured && measured.peak > PEAK_MAX));
+  // A low peak describes the mix level. The silence check still decides whether the clip has signal.
+  const findings = result.findings.filter(({ name, severity }) =>
+    name !== "headroom" || (!ignorePeak && severity === "error"));
   if (!measured || result.technicalStatus === "unverified" || findings.length > 0) {
     throw new Error(findings.map(({ name, reason }) => `${name}: ${reason}`).join("; ")
       || `Inspection ${result.technicalStatus}.`);

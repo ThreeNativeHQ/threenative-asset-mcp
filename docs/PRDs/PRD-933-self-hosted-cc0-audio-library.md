@@ -59,6 +59,7 @@ FSD50K / Kenney / Tallbeard archive   →   R2  audio/<sha256>.ogg (immutable)  
    existing inspector for decode, silence, DC offset and loop seams. Refuse flat-topped PCM at full scale.
    Transcode with ffmpeg libvorbis `-q:a 5` (about 160 kbps stereo, VBR). Preserve channels and sample rate.
    Apply gain before encoding when needed, and verify that the decoded peak stays at or below 0.98.
+   Use the inspector's RMS silence check for quiet clips.
    Check the 1.5 dB spectrum drift limit on source bands within 30 dB of the strongest source band.
    Dedupe on the SHA-256 of decoded PCM. Keep originals in
    `~/.cache/threenative-asset-mcp/audio-library/originals/`. Emit `manifest.jsonl`: hash, category (FSD50K
@@ -92,8 +93,9 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
 - [x] AC-1 [local]: Ingest refuses non-CC0 input, source clipping, other inspector defects, and a transcode
   with more than 1.5 dB drift in source bands within 30 dB of the strongest band. It records each reason.
   The output must decode at or below 0.98 peak. — proof: `npx vitest run tests/audio-library-ingest.test.ts`.
-  The new fixtures failed on the original full-scale source and the quiet band, then passed. The test verifies
-  recorded gain and independently decodes the peak. True source clipping and a 32 kbps transcode still fail.
+  The full-scale, quiet-source and low-energy-band fixtures failed before recalibration and pass with it.
+  The test verifies recorded gain and independently decodes the peak. True source clipping and a 32 kbps
+  transcode still fail.
 - [ ] AC-2 [local]: A full ingest run produces at least 19,000 FSD50K CC0 files plus the Kenney and Tallbeard
   audio packs, every row with source URL, author, licence and duration. — proof: the laptop ran
   `npx tsx scripts/audio-library/ingest.ts --all` and `npx tsx scripts/audio-library/report.ts`. Both exited 0.
@@ -103,6 +105,9 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   and each object's byte length and SHA-256. The FSD50K count fell 7,737 short of the target. FSD50K refusals
   included 31,324 non-CC0 clips and 8,610 CC0 clips. The first failing check on those CC0 clips was headroom
   (6,051), spectrum drift (2,409), DC offset (138), silence (8), or duplicate PCM (4).
+  The first retry recovered 4,510 FSD50K clips and verified all 11,297 original accepted hashes. Its audit
+  found 2,255 FSD50K refusals that began with a low-peak warning. The next retry checks quiet audio against
+  the existing RMS silence gate.
 - [x] AC-3 [local]: A Worker test seeds three manifest rows and `/api/assets/cache/search` returns them by text,
   by category and by duration range, and the R2 key equals the content hash. — proof: live-studio
   `pnpm test:cf hosting/cloudflare/test/asset-cache` — Evidence: 62 tests passed across seven Miniflare suites. The audio spec seeded three rows and checked FTS, filters, the hash-based R2 path, immutable playback, and takedown. The spec went red before the seed route existed.
@@ -144,6 +149,11 @@ Risks: a Freesound uploader may have marked a clip CC0 wrongly (we keep the sour
   already federates the Worker; a second trio would split agents across two paths.
 - D3, 2026-11-28 (Claude): library rows reuse the Worker's `asset_cache` table and FTS index. Vectorize is added
   for the semantic part the owner asked for, and AC-4 proves it finds what FTS misses.
+- D5, 2026-11-29: **Keep Vorbis `-q:a 5`.** The laptop tested 200 evenly spaced files from 2,067 earlier
+  air-band refusals after recalibration. Q5 passed 151/200 (8,803,885 bytes). Q6 passed 157/200 (10,382,647
+  bytes). It recovered six of the 49 q5 refusals and used 10,028,934 bytes for the 151 files that passed both.
+  At the q6 sample's mean accepted size, adding every eligible retry would bring storage to about 1.52 GB.
+  The extra quality recovered only 12% of the q5 refusals, so the retry uses q5.
 
 ## Execution Phases
 

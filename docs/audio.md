@@ -55,7 +55,8 @@ rows in `manifest.jsonl` and reasons for refused rows in `rejected.jsonl`.
 Ingest checks source clipping, then applies gain before Vorbis encoding when
 needed. The decoded peak must stay at or below 0.98. The manifest records the
 applied gain as `gainDb`. Ingest checks the 1.5 dB drift limit on bands within
-30 dB of the source's strongest band.
+30 dB of the source's strongest band. Quiet clips can pass when they have signal
+above the silence threshold and meet the other checks.
 
 To retry the earlier refusals, copy `manifest.jsonl` and `rejected.jsonl` into
 a baseline directory, then run
