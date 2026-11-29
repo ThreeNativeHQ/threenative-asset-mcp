@@ -340,3 +340,20 @@ describe("bounded Kenney metadata", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("unity-labs-vfx", () => {
+  it("finds a CC0 explosion flipbook with a pinned downloadable atlas and frame grid", async () => {
+    const provider = createAssetAdapters({ polyhaven: poly({}) }).find((entry) => entry.id === "unity-labs-vfx");
+    expect(provider).toBeDefined();
+    const result = await provider!.search("explosion flipbook", ["texture"], 20, signal());
+    expect(result.items.length).toBeGreaterThan(0);
+    expect((await provider!.search("smoke flipbook", ["texture"], 20, signal())).items.length).toBeGreaterThan(0);
+    expect((await provider!.search("fire flipbook", ["texture"], 20, signal())).items.length).toBeGreaterThan(0);
+    expect(result.items[0]).toMatchObject({ license: { name: "CC0 1.0" }, canDownloadNow: true });
+    expect(result.items[0]!.title).toMatch(/\d+x\d+.*\d+ frames/i);
+    const detail = await provider!.get(result.items[0]!.nativeId, {}, signal());
+    expect(detail.files[0]!.metadata?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect((await provider!.get("smallflame01-mini-temperature", {}, signal())).files[0]?.path).toBe("smallflame01-mini-temperature.webp");
+    expect(detail.providerDetails).toMatchObject({ rows: expect.any(Number), columns: expect.any(Number), frames: expect.any(Number) });
+  });
+});

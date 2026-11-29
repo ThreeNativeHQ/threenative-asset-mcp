@@ -18,6 +18,7 @@ import { sizeMeters, type SizeMeters } from "../gltf-size.js";
 import { THREENATIVE_FILE_PATH, ThreeNativeCatalogClient } from "../threenative/client.js";
 
 export type DirectAssetProvider =
+  | "unity-labs-vfx"
   | "polyhaven"
   | "ambientcg"
   | "smithsonian"
@@ -66,6 +67,7 @@ export interface DirectAssetDownloaderOptions {
 }
 
 const PROVIDER_HOSTS: Record<DirectAssetProvider, ReadonlySet<string>> = {
+  "unity-labs-vfx": new Set(["github.com", "release-assets.githubusercontent.com"]),
   polyhaven: new Set(["dl.polyhaven.org"]),
   ambientcg: new Set(["ambientcg.com", "acg-download.struffelproductions.com"]),
   smithsonian: new Set(["3d-api.si.edu"]),
@@ -98,6 +100,7 @@ function validateInitialUrl(provider: DirectAssetProvider, url: URL): boolean {
   if (url.protocol !== "https:" || !isAllowedProviderHost(provider, url.hostname)) {
     return false;
   }
+  if (provider === "unity-labs-vfx") return url.hostname === "github.com" && url.search === "" && /^\/ThreeNativeHQ\/threenative-asset-mcp\/releases\/download\/vfx-flipbooks-v1\/[a-z0-9-]+\.webp$/.test(url.pathname);
   if (provider === "ambientcg") {
     return (
       url.hostname === "ambientcg.com" && url.pathname === "/get" && url.searchParams.has("file")
@@ -445,6 +448,8 @@ export class DirectAssetDownloader {
           "The provider redirected outside its official download-host allowlist.",
         );
       }
+      if (provider === "unity-labs-vfx" && current.hostname === "github.com" && !validateInitialUrl(provider, current))
+        throw new DirectAssetDownloadError("ASSET_DOWNLOAD_URL_REJECTED", "The release redirect left its pinned download contract.");
       if (provider === "polyfork" && !isPolyforkCdnPath(current.pathname))
         throw new DirectAssetDownloadError(
           "ASSET_DOWNLOAD_URL_REJECTED",

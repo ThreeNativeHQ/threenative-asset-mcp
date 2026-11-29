@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { resolve } from "node:path";
+import { resolve, join } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/server";
 
@@ -14,12 +16,14 @@ interface JsonRpcResponse {
   error?: unknown;
 }
 
+const probeDir = await mkdtemp(join(tmpdir(), "provider-probe-"));
 const child = spawn(process.execPath, [resolve("dist/index.js")], {
   cwd: resolve("."),
   env: {
     ...process.env,
     FAB_BROWSER_HEADLESS: "true",
     FAB_LOG_LEVEL: "error",
+    ASSET_DOWNLOAD_DIR: probeDir,
   },
   stdio: ["pipe", "pipe", "inherit"],
 });
@@ -127,6 +131,17 @@ async function main(): Promise<void> {
     })}\n`,
   );
 
+  const vfxSearch = await callTool("asset_search", { query: "explosion flipbook", providers: ["unity-labs-vfx"] });
+  const vfxAsset = object(array(vfxSearch.results)[0]);
+  if (vfxAsset.provider !== "unity-labs-vfx") throw new Error("Unity Labs search returned no atlas.");
+  const vfxDetail = await callTool("asset_get", { assetId: vfxAsset.assetId });
+  const vfxDownload = await callTool("asset_download", { planToken: object(vfxDetail.plan).planToken, acceptLicense: true });
+  if (!array(vfxDownload.files).length) throw new Error("Unity Labs download returned no file.");
+  if (process.argv.includes("--unity-labs-vfx")) {
+    process.stdout.write(`${JSON.stringify({ unityLabsVfx: { assetId: vfxAsset.assetId, files: vfxDownload.files } })}\n`);
+    return;
+  }
+
   const ambientSearch = await callTool("ambientcg_search_assets", {
     query: "apple",
     type: "3d-model",
@@ -226,4 +241,5 @@ try {
   child.stdin.end();
   if (child.exitCode === null) child.kill("SIGTERM");
   await once(child, "exit").catch(() => []);
+  await rm(probeDir, { recursive: true, force: true });
 }

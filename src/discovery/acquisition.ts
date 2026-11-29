@@ -76,6 +76,7 @@ export function validateFiles(detail: AssetDetail): void {
       ambientcg: ["ambientcg.com"],
       polyfork: ["polyfork.dev"],
       kenney: ["kenney.nl"],
+      "unity-labs-vfx": ["github.com"],
       threenative: new ThreeNativeCatalogClient().hosts(),
     };
     if (!hosts[detail.asset.provider]?.includes(url.hostname))

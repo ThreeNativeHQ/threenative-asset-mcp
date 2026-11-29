@@ -1,5 +1,6 @@
 import { AmbientCgClient, type AmbientCgAsset } from "../ambientcg/client.js";
 import { ITCH_PACKS } from "../itch/catalog.js";
+import unityVfx from "../unity-labs-vfx/catalog.json" with { type: "json" };
 import { KenneyClient, type KenneyDetail, type KenneyEntry } from "../kenney/client.js";
 import catalog from "../procedural/catalog.json" with { type: "json" };
 import { PolyHavenClient, type PolyHavenAsset, type PolyHavenFile } from "../polyhaven/client.js";
@@ -890,6 +891,41 @@ export function createAssetAdapters(clients: AssetAdapterClients = {}): AssetAda
       },
     },
   ];
+  {
+    const source = "https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks";
+    const release = "https://github.com/ThreeNativeHQ/threenative-asset-mcp/releases/download/vfx-flipbooks-v1/";
+    const asAsset = (item: (typeof unityVfx)[number]) => base(
+      "unity-labs-vfx", item.id, source,
+      `Unity Labs ${item.id} flipbook (${item.columns}x${item.rows}, ${item.frames} frames)`, "texture", {
+        free: "yes", license: { ...CC0, evidence: "Unity's original blog releases these image sequences under CC0." },
+        author: "Unity Labs Paris", downloadStatus: "direct", canDownloadNow: true,
+        downloadReason: "Pinned WebP flipbook atlas; license acknowledgement is required.",
+      },
+    );
+    adapters.push({
+      id: "unity-labs-vfx",
+      async search(query, types, limit, signal) {
+        signal.throwIfAborted();
+        if (!types.includes("texture")) return { items: [], truncated: false };
+        const hits = unityVfx.filter((item) => wordMatch(query, [item.id.replace(/([a-z])([0-9])/g, "$1 $2"), "flipbook", "unity labs vfx", ...(item.id.includes("smoke") ? ["smoke"] : []), ...(/fire|flame/.test(item.id) ? ["fire", "flame"] : [])]).score === 1);
+        return { items: ranked(hits.slice(0, limit).map(asAsset)), truncated: hits.length > limit };
+      },
+      async get(id, selection, signal) {
+        signal.throwIfAborted();
+        const item = unityVfx.find((entry) => entry.id === id);
+        if (!item) throw new Error("Unity Labs flipbook not found.");
+        const asset = asAsset(item);
+        if ((selection.format && selection.format.toLowerCase() !== "webp") || (selection.resolution && selection.resolution.toLowerCase() !== "2k") || selection.mapRoles?.length)
+          return unavailable(asset, ["webp/2k"], "Only the WebP 2k atlas is available.");
+        return {
+          asset, files: [{ id: "atlas", path: item.file, url: release + item.file, role: "texture", metadata: { sha256: item.sha256 } }],
+          selectedVariant: "webp/2k", selectionExplanation: "Selected the pinned WebP flipbook atlas.", alternatives: [],
+          termsText: "Unity Labs released these sequences under CC0 1.0.",
+          providerDetails: { rows: item.rows, columns: item.columns, frames: item.frames },
+        };
+      },
+    });
+  }
   adapters.push(threenativeAdapter(clients.threenative));
   adapters.push({
     id: "procedural",
