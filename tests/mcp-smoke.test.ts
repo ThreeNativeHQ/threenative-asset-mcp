@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import {
   execFileSync,
@@ -991,14 +992,16 @@ describe("packed ABO discovery and acquisition", () => {
       result: { structuredContent: { directory: string; files: Array<{ path: string; sha256: string }> } };
     };
     const { directory, files } = download.result.structuredContent;
+    const file = join(directory, files[0]!.path);
     expect(files[0]?.sha256).toBe(plan.files[0]?.metadata.sha256);
-    const sidecar = JSON.parse(readFileSync(join(directory, files[0]!.path + ".license.json"), "utf8"));
+    expect(createHash("sha256").update(readFileSync(file)).digest("hex")).toBe(files[0]!.sha256);
+    const sidecar = JSON.parse(readFileSync(file + ".license.json", "utf8"));
     expect(sidecar).toMatchObject({
       license: "cc-by",
       licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
       source: "abo",
       author: "Amazon.com",
-      attribution: expect.stringContaining("Amazon.com"),
+      attribution: expect.stringMatching(/Amazon\.com.*Matthieu Guillaumin.*Jitendra Malik/u),
     });
     await stopServer(child);
   }, 120_000);

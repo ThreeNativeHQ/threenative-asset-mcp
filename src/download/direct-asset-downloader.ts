@@ -14,10 +14,9 @@ import {
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
+import { ABO_HOST, isAboGlbUrl } from "../curation/schema.js";
 import { sizeMeters, type SizeMeters } from "../gltf-size.js";
 import { THREENATIVE_FILE_PATH, ThreeNativeCatalogClient } from "../threenative/client.js";
-
-import { ABO_HOST, isAboGlbUrl } from "../curation/schema.js";
 
 export type DirectAssetProvider =
   | "polyhaven"
@@ -450,8 +449,10 @@ export class DirectAssetDownloader {
           "The provider redirected outside its official download-host allowlist.",
         );
       }
-      if ((provider === "polyfork" && !isPolyforkCdnPath(current.pathname)) ||
-          (provider === "abo" && !isAboGlbUrl(current)))
+      if (
+        (provider === "polyfork" && !isPolyforkCdnPath(current.pathname)) ||
+        (provider === "abo" && !isAboGlbUrl(current))
+      )
         throw new DirectAssetDownloadError(
           "ASSET_DOWNLOAD_URL_REJECTED",
           "The provider redirect left its official download contract.",

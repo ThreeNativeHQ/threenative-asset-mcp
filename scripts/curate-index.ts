@@ -136,48 +136,59 @@ async function curate(output: string, limit: number): Promise<void> {
     const directory = await mkdtemp(join(tmpdir(), "abo-curation-"));
     try {
       const downloader = new DirectAssetDownloader({ downloadDir: directory, maxDownloadBytes: maxBytes, downloadTimeoutMs: 90_000 });
-      const ready: { path: string; record: z.infer<typeof Passed> }[] = [];
+      const ready = new Map<string, { path: string; record: z.infer<typeof Passed> }>();
       const rows = batch.slice(start, start + batchSize);
       for (const candidate of rows) {
         const url = aboGlbUrl(candidate.nativeId);
+        const download = await downloader.download({
+          provider: "abo", url, fileName: `${candidate.nativeId}.glb`, identity: candidate.nativeId,
+        }).catch((error: unknown) => {
+          if (error instanceof DirectAssetDownloadError && error.code === "ASSET_DOWNLOAD_TOO_LARGE") {
+            report.rejected.push({ ...candidate, reason: error.message });
+            return undefined;
+          }
+          throw new Error(`${url}: ${error instanceof Error ? error.message : error}`, { cause: error });
+        });
+        if (!download) continue;
         try {
-          const { path: downloaded, sha256 } = await downloader.download({
-            provider: "abo", url, fileName: `${candidate.nativeId}.glb`, identity: candidate.nativeId,
+          const measurements = await measure(download.path, candidate);
+          ready.set(candidate.nativeId, {
+            path: download.path, record: { ...candidate, sha256: download.sha256, measurements },
           });
-          // The guarded transfer stores under an identity directory, retaining the requested file name.
-          ready.push({ path: downloaded, record: {
-            ...candidate, sha256, measurements: await measure(downloaded, candidate),
-          } });
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (error instanceof DirectAssetDownloadError && error.code !== "ASSET_DOWNLOAD_TOO_LARGE")
-            throw new Error(`${url}: ${message}`, { cause: error });
-          report.rejected.push({ ...candidate, reason: message });
+          report.rejected.push({ ...candidate, reason: error instanceof Error ? error.message : String(error) });
         }
       }
-      const rendered = ready.length ? await renderTiles({
-        glbPaths: ready.flatMap(({ path }) => views.map(() => path)),
-        neutralViewDirections: ready.flatMap(() => views),
-        tile,
-      }) : undefined;
+
       const captions: string[] = [];
       const panels: Parameters<ReturnType<typeof sharp>["composite"]>[0] = [];
       for (const [row, candidate] of rows.entries()) {
-        const index = ready.findIndex(({ record }) => record.nativeId === candidate.nativeId);
         const top = row * (tile + 32);
-        if (index !== -1 && rendered) {
-          const offset = index * views.length;
+        const entry = ready.get(candidate.nativeId);
+        if (entry) {
+          const render = () => renderTiles({
+            glbPaths: views.map(() => entry.path),
+            neutralViewDirections: views,
+            tile,
+            sampling: views.map(() => undefined),
+          });
+          // Limit a browser to one model so a batch cannot retain several models' decoded textures.
+          const rendered = await render().catch((error: unknown) => {
+            if (!(error instanceof Error) || !/page crashed|has been closed/i.test(error.message)) throw error;
+            console.warn(`${candidate.nativeId}: ${error.message}. Retrying in a fresh browser.`);
+            return render();
+          });
           const failures: string[] = [];
-          for (const [view, image] of rendered.tiles.slice(offset, offset + views.length).entries()) {
+          for (const [view, image] of rendered.tiles.entries()) {
             const judged = judgeRender(image);
-            if (!rendered.rendered[offset + view] || judged.stats.coverage < 0.002)
-              failures.push(`view ${view + 1}: ${judged.reasons.join(", ") || "render failed"}`);
+            if (!rendered.rendered[view] || judged.stats.coverage < 0.002)
+              failures.push(`view ${view + 1}: ${rendered.failures?.[view] || judged.reasons.join(", ") || "render failed"}`);
             panels.push({
               input: Buffer.from(image.data), raw: { width: tile, height: tile, channels: 4 },
               top, left: view * tile,
             });
           }
-          const { record } = ready[index]!;
+          const { record } = entry;
           if (failures.length) report.rejected.push({ ...record, reason: failures.join("; ") });
           else report.passed.push(record);
         }
