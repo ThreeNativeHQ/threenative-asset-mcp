@@ -21,9 +21,22 @@ export interface RigCatalogSource {
   archives?: readonly RigCatalogArchive[];
 }
 
+export const KAYKIT_SOURCE = {
+  id: "kaykit",
+  label: "KayKit Character Animations (Rig_Medium)",
+  kind: "library",
+  license: "CC0",
+  attributionRequired: false,
+  sourceUrl: "https://kaylousberg.itch.io/kaykit-character-animations",
+  revision: "1.1",
+  sha256: "65882f31f905ad2e953819648a59287cdeab8f623908d5ef701971d3758be20f",
+} as const satisfies RigCatalogSource;
+
+export type RigLibrarySkeleton = "ual" | "kaykit-rig-medium";
+
 /**
  * Pinned, small source descriptors. No model or animation binaries live here;
- * AETHER and the UAL libraries are fetched only when the caller explicitly
+ * AETHER and the animation libraries are fetched only when the caller explicitly
  * selects a sample or supplies a local archive.
  */
 export const RIG_CATALOG_SOURCES: readonly RigCatalogSource[] = [
@@ -75,6 +88,7 @@ export const RIG_CATALOG_SOURCES: readonly RigCatalogSource[] = [
       { variant: "root_motion", archiveEntry: "UAL2_Standard_RM.glb" },
     ],
   },
+  KAYKIT_SOURCE,
 ] as const;
 
 export interface RigClipDescriptor {
@@ -82,6 +96,7 @@ export interface RigClipDescriptor {
   library: string;
   name: string;
   variant: RigLibraryVariant;
+  skeleton?: RigLibrarySkeleton;
   entry: string;
   entrySha256: string;
   channels: number;
@@ -98,6 +113,7 @@ export interface RigClipDescriptor {
 const CALIBRATION_CLIP = /t[\s_-]?pose/i;
 
 export interface PinnedCatalogClip {
+  skeleton: RigLibrarySkeleton;
   id: string;
   library: string;
   name: string;
@@ -114,6 +130,12 @@ interface PinnedCatalogShape {
 const PINNED_CATALOG = pinnedCatalog as PinnedCatalogShape;
 
 export const PINNED_CLIPS: readonly PinnedCatalogClip[] = PINNED_CATALOG.clips;
+
+const PINNED_DONOR_URLS = new Set(PINNED_CLIPS.map((clip) => clip.donor.url));
+
+export function isPinnedDonorUrl(url: string): boolean {
+  return PINNED_DONOR_URLS.has(url);
+}
 
 export const PINNED_CATALOG_VERSION = PINNED_CATALOG.exporterVersion;
 
@@ -137,11 +159,14 @@ export function buildAnimationCatalog(input: {
   return input.animations.map((animation) => {
     const id = `${input.libraryId}/${animation.name}`;
     const pinned = pinnedDonorFor(id, input.variant);
+    const skeleton = input.libraryId === KAYKIT_SOURCE.id ? "kaykit-rig-medium"
+      : input.libraryId === "ual1" || input.libraryId === "ual2" ? "ual" : undefined;
     return {
       id,
       library: input.libraryId,
       name: animation.name,
       variant: input.variant,
+      ...(skeleton ? { skeleton } : {}),
       entry: input.entryPath,
       entrySha256: input.entrySha256,
       channels: animation.channels,

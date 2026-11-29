@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 
 import { sizeMeters, type SizeMeters } from "../gltf-size.js";
-import { PINNED_CLIPS } from "../rig/catalog.js";
+import { isPinnedDonorUrl } from "../rig/catalog.js";
 import { THREENATIVE_FILE_PATH, ThreeNativeCatalogClient } from "../threenative/client.js";
 
 export type DirectAssetProvider =
@@ -102,7 +102,7 @@ function validateInitialUrl(provider: DirectAssetProvider, url: URL): boolean {
     return false;
   }
   if (provider === "animation-library") {
-    return PINNED_CLIPS.some((clip) => clip.donor.url === url.href);
+    return isPinnedDonorUrl(url.href);
   }
   if (provider === "ambientcg") {
     return (

@@ -10,7 +10,7 @@ import {
   type PolyforkDetail,
 } from "../polyfork/client.js";
 import { POLYFORK_TERMS, polyforkLicense } from "../polyfork/license.js";
-import { PINNED_CLIPS, type PinnedCatalogClip } from "../rig/catalog.js";
+import { PINNED_CLIPS, RIG_CATALOG_SOURCES, type PinnedCatalogClip } from "../rig/catalog.js";
 import { SketchfabClient, type SketchfabModel } from "../sketchfab/client.js";
 import { SmithsonianClient, type SmithsonianFile } from "../smithsonian/client.js";
 import { threenativeAdapter } from "../threenative/adapter.js";
@@ -556,11 +556,16 @@ export interface AssetAdapterClients {
 function animationLibraryAdapter(): AssetAdapter {
   const provider = "animation-library";
   const clips = PINNED_CLIPS.filter((clip) => !clip.calibration);
+  const sources = new Map(RIG_CATALOG_SOURCES.map((source) => [source.id, source]));
   const clipKey = (clip: PinnedCatalogClip) => `${clip.id}/${clip.variant}`;
   const asAsset = (clip: PinnedCatalogClip) =>
     base(provider, clipKey(clip), clip.donor.url, clip.name, "animation", {
       free: "yes",
-      license: CC0,
+      license: {
+        ...CC0,
+        evidence: `The original motion library is CC0: ${sources.get(clip.library)!.sourceUrl}`,
+      },
+      author: clip.library === "kaykit" ? "Kay Lousberg" : "Quaternius",
       downloadStatus: "direct",
       canDownloadNow: true,
       downloadReason: "Pinned single-clip GLB donor with a verified SHA-256.",
@@ -577,7 +582,10 @@ function animationLibraryAdapter(): AssetAdapter {
           clip.name.replace(/([a-z])([A-Z])/g, "$1 $2"),
           clip.name,
           clip.library,
+          sources.get(clip.library)?.label ?? "",
           clip.variant,
+          // KayKit labels these weapon motions "slice" in the original pack.
+          clip.library === "kaykit" && /^Melee_.*_Attack_Slice/.test(clip.name) ? "sword slash" : "",
         ]).score === 1,
       );
       return { items: ranked(hits.slice(0, limit).map(asAsset)), truncated: hits.length > limit };
@@ -587,8 +595,10 @@ function animationLibraryAdapter(): AssetAdapter {
       const clip = clips.find((clip) => clipKey(clip) === id);
       if (!clip) throw new Error("Pinned animation clip not found.");
       const asset = asAsset(clip);
-      if ((selection.format && selection.format.toLowerCase() !== "glb") ||
-          selection.resolution || selection.mapRoles?.length)
+      if (
+        (selection.format && selection.format.toLowerCase() !== "glb") ||
+        selection.resolution || selection.mapRoles?.length
+      )
         return unavailable(asset, ["glb"], "Only the original GLB donor is available.");
       return {
         asset,
@@ -604,7 +614,7 @@ function animationLibraryAdapter(): AssetAdapter {
         selectionExplanation: "Original pinned GLB donor for this clip and motion variant.",
         alternatives: ["glb"],
         termsText: asset.license.evidence,
-        providerDetails: { clipId: clip.id },
+        providerDetails: { clipId: clip.id, skeleton: clip.skeleton },
       };
     },
   };

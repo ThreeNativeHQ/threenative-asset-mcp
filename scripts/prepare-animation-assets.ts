@@ -5,6 +5,8 @@ import { parseArgs } from "node:util";
 import { NodeIO } from "@gltf-transform/core";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader, type FileEntry } from "@zip.js/zip.js";
 
+import { buildAnimationCatalog, KAYKIT_SOURCE, type RigLibrarySkeleton } from "../src/rig/catalog.js";
+import pinnedCatalog from "../src/rig/animation-catalog.json" with { type: "json" };
 import { buildDonorGlb } from "../src/rig/donor.js";
 import {
   inspectGltfDocument,
@@ -16,6 +18,7 @@ interface LibraryArgument {
   id: string;
   archivePath: string;
   sourceUrl: string;
+  archiveSha256?: string;
 }
 
 interface CatalogClip {
@@ -23,6 +26,7 @@ interface CatalogClip {
   library: string;
   name: string;
   variant: "in_place" | "root_motion";
+  skeleton: RigLibrarySkeleton;
   entry: string;
   entrySha256: string;
   channels: number;
@@ -35,20 +39,43 @@ function sanitize(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]+/g, "_");
 }
 
-function isCalibration(name: string): boolean {
-  return /t[\s_-]?pose/i.test(name);
+async function withStrafeTravel(io: NodeIO, bytes: Uint8Array, distance: number): Promise<Uint8Array> {
+  const document = await io.readBinary(bytes);
+  const animation = document.getRoot().listAnimations()[0]!;
+  const channel = animation.listChannels().find((entry) =>
+    entry.getTargetPath() === "translation" && entry.getTargetNode()?.getName() === "root",
+  );
+  const sampler = channel?.getSampler();
+  const output = sampler?.getOutput();
+  const values = output?.getArray();
+  if (!sampler || !output || sampler.getInterpolation() !== "LINEAR" ||
+      sampler.getInput()?.getCount() !== 2 || values?.length !== 6 ||
+      !values.every((value) => value === 0)) {
+    throw new Error(`${animation.getName()}: expected the pinned in-place root translation.`);
+  }
+  const travel = document.createAccessor("derived-strafe-root-translation")
+    .setType("VEC3")
+    .setBuffer(output.getBuffer())
+    .setArray(new Float32Array([0, 0, 0, distance, 0, 0]));
+  sampler.setOutput(travel);
+  if (output.listParents().every((parent) => parent === document.getRoot())) output.dispose();
+  return io.writeBinary(document);
 }
 
 async function readArchiveGlbs(
-  archivePath: string,
+  library: LibraryArgument,
 ): Promise<{ archiveBytes: Uint8Array; entries: Array<{ path: string; bytes: Uint8Array }> }> {
-  const archiveBytes = new Uint8Array(await readFile(archivePath));
+  const archiveBytes = new Uint8Array(await readFile(library.archivePath));
+  if (library.archiveSha256 && sha256(archiveBytes) !== library.archiveSha256)
+    throw new Error(`${library.id}: expected source archive SHA-256 ${library.archiveSha256}.`);
   const reader = new ZipReader(new Uint8ArrayReader(archiveBytes), { strictness: "strict" });
   try {
     const all = await reader.getEntries();
     const entries: Array<{ path: string; bytes: Uint8Array }> = [];
     for (const entry of all as FileEntry[]) {
       if (entry.directory || !entry.filename.toLowerCase().endsWith(".glb")) continue;
+      if (library.id === KAYKIT_SOURCE.id &&
+          !/\/Animations\/gltf\/Rig_Medium\/Rig_Medium_[^/]+\.glb$/.test(entry.filename)) continue;
       entries.push({
         path: entry.filename,
         bytes: await entry.getData(new Uint8ArrayWriter()),
@@ -65,6 +92,7 @@ async function main(): Promise<void> {
     options: {
       ual1: { type: "string" },
       ual2: { type: "string" },
+      kaykit: { type: "string" },
       out: { type: "string" },
       "base-url": { type: "string" },
     },
@@ -72,7 +100,7 @@ async function main(): Promise<void> {
   const outputDir = values.out;
   const baseUrl = values["base-url"];
   if (!outputDir || !baseUrl) {
-    throw new Error("Usage: prepare-animation-assets --out <dir> --base-url <release-url> [--ual1 <zip>] [--ual2 <zip>]");
+    throw new Error("Usage: prepare-animation-assets --out <dir> --base-url <release-url> [--ual1 <zip>] [--ual2 <zip>] [--kaykit <zip>]");
   }
 
   const libraries: LibraryArgument[] = [];
@@ -90,8 +118,16 @@ async function main(): Promise<void> {
       sourceUrl: "https://quaternius.itch.io/universal-animation-library-2",
     });
   }
+  if (values.kaykit) {
+    libraries.push({
+      id: KAYKIT_SOURCE.id,
+      archivePath: values.kaykit,
+      sourceUrl: KAYKIT_SOURCE.sourceUrl,
+      archiveSha256: KAYKIT_SOURCE.sha256,
+    });
+  }
   if (libraries.length === 0) {
-    throw new Error("At least one of --ual1 or --ual2 is required.");
+    throw new Error("At least one of --ual1, --ual2 or --kaykit is required.");
   }
 
   const io = new NodeIO();
@@ -108,7 +144,7 @@ async function main(): Promise<void> {
   ).version;
 
   for (const library of libraries) {
-    const { archiveBytes, entries } = await readArchiveGlbs(library.archivePath);
+    const { archiveBytes, entries } = await readArchiveGlbs(library);
     const archiveSha256 = sha256(archiveBytes);
     librarySummaries.push({
       id: library.id,
@@ -121,9 +157,16 @@ async function main(): Promise<void> {
       if (report.animations.length === 0) continue;
       const variant = /_rm\.glb$/i.test(entry.path) ? "root_motion" : "in_place";
       const entrySha256 = sha256(entry.bytes);
-      for (const animation of report.animations) {
-        const donor = await buildDonorGlb(entry.bytes, animation.index, io);
-        const fileName = `${library.id}__${variant}__${sanitize(animation.name)}.glb`;
+      const descriptors = buildAnimationCatalog({
+        libraryId: library.id, variant, entryPath: entry.path, entrySha256, animations: report.animations,
+      });
+      for (const [index, clip] of descriptors.entries()) {
+        const kaykit = library.id === KAYKIT_SOURCE.id;
+        // The same T-pose appears in all eight files. Keep General as the calibration source.
+        if (kaykit && clip.calibration && !entry.path.endsWith("/Rig_Medium_General.glb")) continue;
+        const donor = await buildDonorGlb(entry.bytes, report.animations[index]!.index, io);
+        if (kaykit && donor.joints !== 23) throw new Error(`${clip.name}: expected 23 Rig_Medium joints.`);
+        const fileName = `${library.id}__${variant}__${sanitize(clip.name)}.glb`;
         const outputPath = join(outputDir, fileName);
         await mkdir(dirname(outputPath), { recursive: true });
         await writeFile(outputPath, donor.bytes);
@@ -144,15 +187,8 @@ async function main(): Promise<void> {
         }
 
         clips.push({
-          id: `${library.id}/${animation.name}`,
-          library: library.id,
-          name: animation.name,
-          variant,
-          entry: entry.path,
-          entrySha256,
-          channels: animation.channels,
-          durationSeconds: animation.durationSeconds,
-          calibration: isCalibration(animation.name),
+          ...clip,
+          skeleton: kaykit ? "kaykit-rig-medium" : "ual",
           donor: {
             url: `${baseUrl.replace(/\/$/, "")}/${fileName}`,
             sha256: sha256(donor.bytes),
@@ -160,17 +196,46 @@ async function main(): Promise<void> {
             joints: donor.joints,
           },
         });
+        if (kaykit && /^(Running_Strafe_Left|Running_Strafe_Right)$/.test(clip.name)) {
+          // Opposite-foot travel measured over one 0.8 s cycle gives about 0.68 m along X.
+          const distance = clip.name.endsWith("_Left") ? 0.68 : -0.68;
+          const bytes = await withStrafeTravel(io, donor.bytes, distance);
+          const name = `kaykit__root_motion__${sanitize(clip.name)}.glb`;
+          await writeFile(join(outputDir, name), bytes);
+          clips.push({
+            ...clips.at(-1)!,
+            variant: "root_motion",
+            donor: {
+              url: `${baseUrl.replace(/\/$/, "")}/${name}`,
+              sha256: sha256(bytes),
+              bytes: bytes.byteLength,
+              joints: donor.joints,
+            },
+          });
+        }
       }
     }
   }
 
   clips.sort((left, right) => left.id.localeCompare(right.id) || left.variant.localeCompare(right.variant));
+  const selected = new Set(libraries.map((library) => library.id));
+  const retainedClips = values.kaykit
+    ? pinnedCatalog.clips.filter((clip) => !selected.has(clip.library)).map(
+        (clip) => ({ ...clip, skeleton: "ual" as const }),
+      )
+    : [];
+  const allClips = [...retainedClips, ...clips];
+  const keys = new Set(allClips.map((clip) => `${clip.id}/${clip.variant}`));
+  if (keys.size !== allClips.length) throw new Error("Duplicate pinned clip ID/variant.");
   const catalog = {
     exporterVersion,
     generatedBy: "scripts/prepare-animation-assets.ts",
-    libraries: librarySummaries,
-    clips,
-    donorBytes: clips.reduce((sum, clip) => sum + clip.donor.bytes, 0),
+    libraries: [
+      ...(values.kaykit ? pinnedCatalog.libraries.filter((library) => !selected.has(library.id)) : []),
+      ...librarySummaries,
+    ],
+    clips: allClips,
+    donorBytes: allClips.reduce((sum, clip) => sum + clip.donor.bytes, 0),
   };
   await writeFile(join(outputDir, "animation-catalog.json"), `${JSON.stringify(catalog)}\n`);
 

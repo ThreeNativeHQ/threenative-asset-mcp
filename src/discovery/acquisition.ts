@@ -18,6 +18,7 @@ import {
   DirectAssetDownloader,
   type DirectAssetProvider,
 } from "../download/direct-asset-downloader.js";
+import { isPinnedDonorUrl } from "../rig/catalog.js";
 import { ThreeNativeCatalogClient } from "../threenative/client.js";
 import type { AssetDetail, AssetFile } from "./types.js";
 
@@ -78,7 +79,10 @@ export function validateFiles(detail: AssetDetail): void {
       kenney: ["kenney.nl"],
       threenative: new ThreeNativeCatalogClient().hosts(),
     };
-    if (!hosts[detail.asset.provider]?.includes(url.hostname))
+    const allowed = detail.asset.provider === "animation-library"
+      ? isPinnedDonorUrl(url.href)
+      : hosts[detail.asset.provider]?.includes(url.hostname);
+    if (!allowed)
       throw new AcquisitionError("Unsupported asset file URL.");
     if (
       file.sizeBytes !== undefined &&
@@ -447,7 +451,7 @@ export async function acquire(
         ...(file.sizeBytes !== undefined ? { expectedSize: file.sizeBytes } : {}),
         ...(file.md5 ? { expectedMd5: file.md5 } : {}),
       });
-      // A file the provider names by its SHA-256 (a ThreeNative companion) must be exactly those bytes.
+      // A provider-pinned SHA-256 must match before the file can enter the acquisition.
       if (file.metadata?.sha256 !== undefined && downloaded.sha256 !== file.metadata.sha256)
         throw new AcquisitionError("Downloaded file hash mismatch: " + file.path);
       const destination = join(originals, file.path);

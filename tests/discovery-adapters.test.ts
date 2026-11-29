@@ -379,4 +379,15 @@ describe("animation-library", () => {
     expect((await provider!.get(nativeId, { format: "fbx" }, signal())).files).toEqual([]);
     expect((await provider!.search("jump", ["3d-model"], 50, signal())).items).toEqual([]);
   });
+
+  it("finds directional walking and offers the KayKit melee slices for sword slash", async () => {
+    const provider = createAssetAdapters().find((adapter) => adapter.id === "animation-library")!;
+    const search = (query: string) => provider.search(query, ["animation"], 10, signal());
+    expect((await search("walk backwards")).items[0]?.title).toBe("Walking_Backwards");
+    expect((await search("sword slash")).items.map((item) => item.title)).toContain(
+      "Melee_1H_Attack_Slice_Horizontal",
+    );
+    expect((await search("kaykit strafe left root motion")).items.map((item) => item.nativeId))
+      .toEqual(["kaykit/Running_Strafe_Left/root_motion"]);
+  });
 });
