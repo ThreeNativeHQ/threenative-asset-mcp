@@ -26,6 +26,7 @@ const metadata = {
 function command(script: string, ...args: string[]) {
   return spawnSync(process.execPath, ["--import", "tsx", `scripts/audio-library/${script}.ts`, ...args], {
     encoding: "utf8",
+    env: { ...process.env, TSX_DISABLE_CACHE: "1" },
   });
 }
 
