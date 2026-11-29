@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { RigConfig } from "../src/config.js";
+import { NodeIO } from "@gltf-transform/core";
+
 import { acquireVerifiedSource } from "../src/rig/acquire.js";
+import { PINNED_CLIPS } from "../src/rig/catalog.js";
 import { sha256 } from "../src/rig/inspect.js";
 
 const temporaryDirectories: string[] = [];
@@ -112,4 +115,30 @@ describe("acquireVerifiedSource", () => {
       }),
     ).rejects.toMatchObject({ code: "RIG_INPUT_TOO_LARGE" });
   });
+});
+
+describe("pinned animation donor release", () => {
+  it("downloads every KayKit pin and checks its single clip, skeleton, size and digest", async () => {
+    const clips = PINNED_CLIPS.filter((clip) => clip.library === "kaykit");
+    expect(clips).toHaveLength(132);
+    expect(clips.every((clip) => clip.variant === "in_place")).toBe(true);
+    const config = { ...await cacheConfig(), downloadTimeoutMs: 20_000 };
+    const io = new NodeIO();
+    for (let offset = 0; offset < clips.length; offset += 8) {
+      const batch = await Promise.allSettled(clips.slice(offset, offset + 8).map(async (clip) => {
+        const pin = clip.donor;
+        const result = await acquireVerifiedSource({
+          id: `kaykit-${clip.name}-${clip.variant}`, sourceUrl: pin.url, sha256: pin.sha256,
+          config: { ...config, maxDownloadBytes: pin.bytes },
+        });
+        expect(result.bytes, pin.url).toBe(pin.bytes);
+        const doc = (await io.readBinary(await readFile(result.path))).getRoot();
+        expect(doc.listAnimations().map((animation) => animation.getName()), pin.url).toEqual([clip.name]);
+        expect(doc.listMeshes(), pin.url).toHaveLength(0);
+        expect(doc.listSkins()[0]!.listJoints(), pin.url).toHaveLength(pin.joints);
+        expect(doc.listSkins()[0]!.getInverseBindMatrices(), pin.url).not.toBeNull();
+      }));
+      for (const result of batch) if (result.status === "rejected") throw result.reason;
+    }
+  }, 180_000);
 });

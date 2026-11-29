@@ -964,6 +964,46 @@ describe("built stdio package", () => {
   );
 });
 
+describe("packed animation library", () => {
+  it("finds KayKit's left strafe first and downloads the catalog-pinned GLB", async () => {
+    const installed = await installPackedPackage();
+    const { child } = await startInitializedServer({
+      ...installed,
+      environment: { ASSET_DOWNLOAD_DIR: join(installed.cwd, "downloads") },
+    });
+    const search = await callTool(child, 2, "asset_search", {
+      query: "strafe left", types: ["animation"],
+    }) as { result: { structuredContent: { results: Array<{ assetId: string }> } } };
+    const [hit] = search.result.structuredContent.results;
+    const { pinnedDonorFor } = await import("../src/rig/catalog.js");
+    const clip = pinnedDonorFor("kaykit/Running_Strafe_Left", "in_place");
+    expect(hit).toMatchObject({
+      provider: "animation-library", type: "animation", title: "Running_Strafe_Left",
+      canDownloadNow: true, license: { name: "CC0 1.0" }, sourceUrl: clip?.donor.url,
+    });
+    expect(clip).not.toBeNull();
+
+    const detail = await callTool(child, 3, "asset_get", { assetId: hit!.assetId }) as {
+      result: { structuredContent: { plan: { planToken: string } } };
+    };
+    expect(detail).toMatchObject({
+      result: { structuredContent: { plan: { planToken: expect.any(String) } } },
+    });
+    const download = await callTool(child, 4, "asset_download", {
+      planToken: detail.result.structuredContent.plan.planToken, acceptLicense: true,
+    }) as { result: { structuredContent: { directory: string; files: [{ path: string }] } } };
+    expect(download).toMatchObject({
+      result: { structuredContent: { files: [{ sha256: clip!.donor.sha256 }] } },
+    });
+    const { directory, files } = download.result.structuredContent;
+    const bytes = readFileSync(join(directory, files[0].path));
+    const { createHash } = await import("node:crypto");
+    expect(bytes.toString("ascii", 0, 4)).toBe("glTF");
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(clip!.donor.sha256);
+    await stopServer(child);
+  }, 120_000);
+});
+
 describe("abo provider in the packed MCP", () => {
   it("finds an approved office chair and writes its CC BY 4.0 sidecar", async () => {
     const packed = await installPackedPackage();

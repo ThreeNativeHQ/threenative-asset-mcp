@@ -131,6 +131,10 @@ export function mapSkeleton(
   const requiredMissing: string[] = [];
   const omittedTargets: string[] = [];
   const sourceNames = new Set(sourceJointNames);
+  // Rig_Medium attaches the upper arms directly to the chest.
+  const kaykitMedium = sourceNames.size === 23 &&
+    sourceNames.has("chest") && sourceNames.has("wrist.l") && sourceNames.has("handslot.l") &&
+    sourceNames.has("wrist.r") && sourceNames.has("handslot.r");
   const targetNames = new Set(targetJointNames);
   if (sourceNames.size !== sourceJointNames.length || targetNames.size !== targetJointNames.length) {
     throw new RigAssetError("RIG_INVALID_INPUT", "Duplicate joint names make the skeleton mapping ambiguous.");
@@ -170,7 +174,7 @@ export function mapSkeleton(
     }
     const source = sourceByKey.get(key(match.role, match.side))?.name;
     if (!source) {
-      if (REQUIRED_ROLES.includes(match.role)) {
+      if (REQUIRED_ROLES.includes(match.role) && !(kaykitMedium && match.role === "shoulder")) {
         requiredMissing.push(`${target} (${match.role}${match.side ? `.${match.side[0]}` : ""})`);
       } else {
         omittedTargets.push(target);
@@ -462,7 +466,7 @@ export async function retargetClip(
   if (mapping.requiredMissing.length > 0) {
     throw new RigAssetError(
       "RIG_INVALID_INPUT",
-      `The donor does not provide required target bones: ${mapping.requiredMissing.join(", ")}.`,
+      `${options.clipName}: the donor does not provide required target bones: ${mapping.requiredMissing.join(", ")}.`,
     );
   }
 
@@ -492,7 +496,9 @@ export async function retargetClip(
   }
 
   const sampleRate = options.sampleRate ?? 30;
-  const frameCount = Math.max(2, Math.ceil(duration * sampleRate) + 1);
+  let frameCount = Math.max(2, Math.ceil(duration * sampleRate) + 1);
+  // A nominal frame can round to the same Float32 key as the source endpoint.
+  if (frameCount > 2 && Math.fround((frameCount - 2) / sampleRate) >= duration) frameCount -= 1;
   if (!Number.isFinite(frameCount) || frameCount * (sourceOrder.length + targetOrder.length) > 2_000_000) {
     throw new RigAssetError("RIG_LIMIT_EXCEEDED", "The donor timeline and skeleton exceed the retarget sampling budget.");
   }

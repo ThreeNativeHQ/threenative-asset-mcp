@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { loadRigConfig } from "../config.js";
 import { acquireDonor, acquirePinnedSample, type AcquiredSample } from "../rig/acquire.js";
-import { RIG_CATALOG_SOURCES, buildAnimationCatalog, type RigClipDescriptor } from "../rig/catalog.js";
+import { KAYKIT_SOURCE, RIG_CATALOG_SOURCES, buildAnimationCatalog, type RigClipDescriptor } from "../rig/catalog.js";
 import { fitBipedLandmarks, type FittedJoint, type FitOptions } from "../rig/fit.js";
 import { publishOutput } from "../rig/publish.js";
 import { renderPreview } from "../rig/preview.js";
@@ -90,6 +90,7 @@ const ClipSchema = z.object({
   library: z.string().max(64),
   name: z.string().max(300),
   variant: z.enum(["in_place", "root_motion"]),
+  skeleton: z.enum(["ual", "kaykit-rig-medium"]).optional(),
   entry: z.string().max(4_096),
   entrySha256: z.string().regex(/^[0-9a-f]{64}$/),
   channels: z.number().int().nonnegative(),
@@ -191,6 +192,7 @@ function libraryIdFor(path: string): string {
   const lowered = base.toLowerCase();
   if (lowered.includes("ual1")) return "ual1";
   if (lowered.includes("ual2")) return "ual2";
+  if (/^(?:rig_medium_|kaykit-rig-medium-).*\.glb$/.test(lowered)) return KAYKIT_SOURCE.id;
   return base.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-") || "library";
 }
 

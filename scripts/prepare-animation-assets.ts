@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { NodeIO } from "@gltf-transform/core";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader, type FileEntry } from "@zip.js/zip.js";
 
+import { buildAnimationCatalog, KAYKIT_SOURCE, type RigLibrarySkeleton } from "../src/rig/catalog.js";
 import { buildDonorGlb } from "../src/rig/donor.js";
 import {
   inspectGltfDocument,
@@ -16,6 +17,7 @@ interface LibraryArgument {
   id: string;
   archivePath: string;
   sourceUrl: string;
+  archiveSha256?: string;
 }
 
 interface CatalogClip {
@@ -23,6 +25,7 @@ interface CatalogClip {
   library: string;
   name: string;
   variant: "in_place" | "root_motion";
+  skeleton?: RigLibrarySkeleton;
   entry: string;
   entrySha256: string;
   channels: number;
@@ -35,20 +38,20 @@ function sanitize(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]+/g, "_");
 }
 
-function isCalibration(name: string): boolean {
-  return /t[\s_-]?pose/i.test(name);
-}
-
 async function readArchiveGlbs(
-  archivePath: string,
+  library: LibraryArgument,
 ): Promise<{ archiveBytes: Uint8Array; entries: Array<{ path: string; bytes: Uint8Array }> }> {
-  const archiveBytes = new Uint8Array(await readFile(archivePath));
+  const archiveBytes = new Uint8Array(await readFile(library.archivePath));
+  if (library.archiveSha256 && sha256(archiveBytes) !== library.archiveSha256)
+    throw new Error(`${library.id}: expected source archive SHA-256 ${library.archiveSha256}.`);
   const reader = new ZipReader(new Uint8ArrayReader(archiveBytes), { strictness: "strict" });
   try {
     const all = await reader.getEntries();
     const entries: Array<{ path: string; bytes: Uint8Array }> = [];
     for (const entry of all as FileEntry[]) {
       if (entry.directory || !entry.filename.toLowerCase().endsWith(".glb")) continue;
+      if (library.id === KAYKIT_SOURCE.id &&
+          !/\/Animations\/gltf\/Rig_Medium\/Rig_Medium_[^/]+\.glb$/.test(entry.filename)) continue;
       entries.push({
         path: entry.filename,
         bytes: await entry.getData(new Uint8ArrayWriter()),
@@ -65,6 +68,7 @@ async function main(): Promise<void> {
     options: {
       ual1: { type: "string" },
       ual2: { type: "string" },
+      kaykit: { type: "string" },
       out: { type: "string" },
       "base-url": { type: "string" },
     },
@@ -72,7 +76,7 @@ async function main(): Promise<void> {
   const outputDir = values.out;
   const baseUrl = values["base-url"];
   if (!outputDir || !baseUrl) {
-    throw new Error("Usage: prepare-animation-assets --out <dir> --base-url <release-url> [--ual1 <zip>] [--ual2 <zip>]");
+    throw new Error("Usage: prepare-animation-assets --out <dir> --base-url <release-url> [--ual1 <zip>] [--ual2 <zip>] [--kaykit <zip>]");
   }
 
   const libraries: LibraryArgument[] = [];
@@ -90,8 +94,16 @@ async function main(): Promise<void> {
       sourceUrl: "https://quaternius.itch.io/universal-animation-library-2",
     });
   }
+  if (values.kaykit) {
+    libraries.push({
+      id: KAYKIT_SOURCE.id,
+      archivePath: values.kaykit,
+      sourceUrl: KAYKIT_SOURCE.sourceUrl,
+      archiveSha256: KAYKIT_SOURCE.sha256,
+    });
+  }
   if (libraries.length === 0) {
-    throw new Error("At least one of --ual1 or --ual2 is required.");
+    throw new Error("At least one of --ual1, --ual2 or --kaykit is required.");
   }
 
   const io = new NodeIO();
@@ -108,7 +120,7 @@ async function main(): Promise<void> {
   ).version;
 
   for (const library of libraries) {
-    const { archiveBytes, entries } = await readArchiveGlbs(library.archivePath);
+    const { archiveBytes, entries } = await readArchiveGlbs(library);
     const archiveSha256 = sha256(archiveBytes);
     librarySummaries.push({
       id: library.id,
@@ -121,9 +133,16 @@ async function main(): Promise<void> {
       if (report.animations.length === 0) continue;
       const variant = /_rm\.glb$/i.test(entry.path) ? "root_motion" : "in_place";
       const entrySha256 = sha256(entry.bytes);
-      for (const animation of report.animations) {
-        const donor = await buildDonorGlb(entry.bytes, animation.index, io);
-        const fileName = `${library.id}__${variant}__${sanitize(animation.name)}.glb`;
+      const descriptors = buildAnimationCatalog({
+        libraryId: library.id, variant, entryPath: entry.path, entrySha256, animations: report.animations,
+      });
+      for (const [index, clip] of descriptors.entries()) {
+        const kaykit = library.id === KAYKIT_SOURCE.id;
+        // The same T-pose appears in all eight files. Keep General as the calibration source.
+        if (kaykit && clip.calibration && !entry.path.endsWith("/Rig_Medium_General.glb")) continue;
+        const donor = await buildDonorGlb(entry.bytes, report.animations[index]!.index, io);
+        if (kaykit && donor.joints !== 23) throw new Error(`${clip.name}: expected 23 Rig_Medium joints.`);
+        const fileName = `${library.id}__${variant}__${sanitize(clip.name)}.glb`;
         const outputPath = join(outputDir, fileName);
         await mkdir(dirname(outputPath), { recursive: true });
         await writeFile(outputPath, donor.bytes);
@@ -143,16 +162,10 @@ async function main(): Promise<void> {
           throw new Error(`${fileName}: donor lost its inverse-bind matrices.`);
         }
 
+        const { skeleton, ...descriptor } = clip;
         clips.push({
-          id: `${library.id}/${animation.name}`,
-          library: library.id,
-          name: animation.name,
-          variant,
-          entry: entry.path,
-          entrySha256,
-          channels: animation.channels,
-          durationSeconds: animation.durationSeconds,
-          calibration: isCalibration(animation.name),
+          ...descriptor,
+          ...(kaykit && skeleton ? { skeleton } : {}),
           donor: {
             url: `${baseUrl.replace(/\/$/, "")}/${fileName}`,
             sha256: sha256(donor.bytes),
@@ -165,19 +178,26 @@ async function main(): Promise<void> {
   }
 
   clips.sort((left, right) => left.id.localeCompare(right.id) || left.variant.localeCompare(right.variant));
-  const catalog = {
-    exporterVersion,
-    generatedBy: "scripts/prepare-animation-assets.ts",
-    libraries: librarySummaries,
-    clips,
-    donorBytes: clips.reduce((sum, clip) => sum + clip.donor.bytes, 0),
-  };
-  await writeFile(join(outputDir, "animation-catalog.json"), `${JSON.stringify(catalog)}\n`);
-
-  console.log(
-    `Prepared ${clips.length} donor GLBs (${clips.reduce((sum, clip) => sum + clip.donor.bytes, 0)} bytes) from ${libraries.length} libraries.`,
-  );
-  console.log(`Catalog: ${join(outputDir, "animation-catalog.json")}`);
+  const keys = new Set(clips.map((clip) => `${clip.id}/${clip.variant}`));
+  if (keys.size !== clips.length) throw new Error("Duplicate pinned clip ID/variant.");
+  for (const [file, summaries] of [
+    ["animation-catalog.json", librarySummaries.filter((library) => library.id !== KAYKIT_SOURCE.id)],
+    ["animation-catalog-kaykit.json", librarySummaries.filter((library) => library.id === KAYKIT_SOURCE.id)],
+  ] as const) {
+    if (summaries.length === 0) continue;
+    const catalogClips = clips.filter((clip) => summaries.some((library) => library.id === clip.library));
+    const donorBytes = catalogClips.reduce((sum, clip) => sum + clip.donor.bytes, 0);
+    const catalog = {
+      exporterVersion,
+      generatedBy: "scripts/prepare-animation-assets.ts",
+      libraries: summaries,
+      clips: catalogClips,
+      donorBytes,
+    };
+    const path = join(outputDir, file);
+    await writeFile(path, `${JSON.stringify(catalog)}\n`);
+    console.log(`Prepared ${catalogClips.length} donor GLBs (${donorBytes} bytes) in ${path}.`);
+  }
 }
 
 await main();
