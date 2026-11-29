@@ -387,7 +387,8 @@ describe("animation-library", () => {
     expect((await search("sword slash")).items.map((item) => item.title)).toContain(
       "Melee_1H_Attack_Slice_Horizontal",
     );
-    expect((await search("kaykit strafe left root motion")).items.map((item) => item.nativeId))
-      .toEqual(["kaykit/Running_Strafe_Left/root_motion"]);
+    expect((await search("kaykit strafe left in place")).items.map((item) => item.nativeId))
+      .toEqual(["kaykit/Running_Strafe_Left/in_place"]);
+    expect((await search("kaykit strafe left root motion")).items).toEqual([]);
   });
 });

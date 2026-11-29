@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { NodeIO } from "@gltf-transform/core";
-import { Matrix4, Quaternion, Vector3 } from "three";
+import { Quaternion } from "three";
 import { expect, it } from "vitest";
 
 import { acquireDonor, acquireVerifiedSource } from "../src/rig/acquire.js";
 import { pinnedDonorFor } from "../src/rig/catalog.js";
 import { createAssetRetargetAnimationsHandler } from "../src/tools/rig.js";
 
-it("retargets KayKit's traveling left strafe onto the pinned UAL mannequin", async () => {
+it("retargets KayKit's in-place left strafe onto the pinned UAL mannequin", async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), "kaykit-retarget-"));
   try {
     const config = { cacheDir: join(projectRoot, "cache"), maxDownloadBytes: 1024 * 1024, downloadTimeoutMs: 10_000 };
@@ -23,12 +23,12 @@ it("retargets KayKit's traveling left strafe onto the pinned UAL mannequin", asy
     const retarget = createAssetRetargetAnimationsHandler({ config });
     const result = await retarget({
       target: target.path, output, projectRoot, keepExistingClips: false,
-      clips: [{ id, variant: "root_motion" }],
+      clips: [{ id, variant: "in_place" }],
     });
     expect(result).toMatchObject({
       structuredContent: {
         status: "retargeted",
-        clips: [{ id, jointTracks: 65, rootDisplacement: expect.any(Number) }],
+        clips: [{ id, jointTracks: 65, rootDisplacement: 0 }],
         mapping: expect.arrayContaining([
           expect.objectContaining({ target: "pelvis", source: "hips" }),
           expect.objectContaining({ target: "upperarm_l", source: "upperarm.l" }),
@@ -48,28 +48,23 @@ it("retargets KayKit's traveling left strafe onto the pinned UAL mannequin", asy
         expect(values.every(Number.isFinite)).toBe(true);
       }
     }
-    const pelvis = root.listSkins()[0]!.listJoints().find((joint) => joint.getName() === "pelvis")!;
-    const rootJoint = pelvis.getParentNode()!;
-    const array = (name: string, path: "rotation" | "translation") => clip!.listChannels().find(
-      (channel) => channel.getTargetPath() === path && channel.getTargetNode()!.getName() === name,
-    )!.getSampler()!.getOutput()!.getArray()!;
-    const hips = array("pelvis", "translation");
-    const rootTranslation = array("root", "translation");
-    const rootRotation = array("root", "rotation");
-    const thigh = array("thigh_l", "rotation");
-    expect(thigh.length).toBeGreaterThan(8);
-    const worldHips = (last: boolean) => new Vector3().fromArray(hips, last ? hips.length - 3 : 0)
-      .applyQuaternion(new Quaternion().fromArray(rootRotation, last ? rootRotation.length - 4 : 0))
-      .add(new Vector3().fromArray(rootTranslation, last ? rootTranslation.length - 3 : 0))
-      .applyMatrix4(new Matrix4().fromArray(rootJoint.getParentNode()!.getWorldMatrix()));
-    const displacement = worldHips(true).sub(worldHips(false));
-    expect(displacement.x).toBeGreaterThan(0.4);
-    expect(Math.abs(displacement.z)).toBeLessThan(0.05);
+    for (const joint of ["pelvis", "thigh_l", "thigh_r"]) {
+      const rotation = clip!.listChannels().find(
+        (channel) => channel.getTargetPath() === "rotation" && channel.getTargetNode()?.getName() === joint,
+      );
+      expect(rotation, joint).toBeDefined();
+      const keys = rotation!.getSampler()!.getOutput()!;
+      const first = new Quaternion().fromArray(keys.getElement(0, [])).normalize();
+      const angles = Array.from({ length: keys.getCount() }, (_, index) =>
+        first.angleTo(new Quaternion().fromArray(keys.getElement(index, [])).normalize()),
+      );
+      expect(Math.max(...angles), joint).toBeGreaterThan(0.01);
+    }
 
     const brokenOutput = join(projectRoot, "broken.glb");
     const retargetIncomplete = createAssetRetargetAnimationsHandler({
       loadDonor: async () => {
-        const acquired = await acquireDonor({ clipId: id, variant: "root_motion", config });
+        const acquired = await acquireDonor({ clipId: id, variant: "in_place", config });
         const donor = await new NodeIO().readBinary(await readFile(acquired.path));
         const skin = donor.getRoot().listSkins()[0]!;
         skin.removeJoint(skin.listJoints().find((joint) => joint.getName() === "head")!);
@@ -78,7 +73,7 @@ it("retargets KayKit's traveling left strafe onto the pinned UAL mannequin", asy
     });
     const bad = await retargetIncomplete({
       target: target.path, output: brokenOutput, projectRoot,
-      clips: [{ id, variant: "root_motion" }],
+      clips: [{ id, variant: "in_place" }],
     });
     expect(bad).toMatchObject({
       isError: true,

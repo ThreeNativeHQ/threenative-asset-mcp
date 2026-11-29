@@ -120,7 +120,8 @@ describe("acquireVerifiedSource", () => {
 describe("pinned animation donor release", () => {
   it("downloads every KayKit pin and checks its single clip, skeleton, size and digest", async () => {
     const clips = PINNED_CLIPS.filter((clip) => clip.library === "kaykit");
-    expect(clips).toHaveLength(134);
+    expect(clips).toHaveLength(132);
+    expect(clips.every((clip) => clip.variant === "in_place")).toBe(true);
     const config = { ...await cacheConfig(), downloadTimeoutMs: 20_000 };
     const io = new NodeIO();
     for (let offset = 0; offset < clips.length; offset += 8) {

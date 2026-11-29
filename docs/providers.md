@@ -139,8 +139,5 @@ The release `animation-assets-v0.9.0` contains the KayKit donor GLBs. Older UAL
 pins still use `animation-assets-v0.8.0`. The downloader accepts catalog-pinned
 URLs and verifies the file size and SHA-256 before publishing the download locally.
 
-KayKit ships its running strafes in place. The catalog also offers derived
-`root_motion` versions of those two clips. Each adds 0.68 m of linear lateral
-root travel over one 0.8 s cycle, estimated by summing the opposite of the lower
-foot's lateral movement at 60 Hz on the original rig, then rounding the mirrored
-cycles to a common distance. The in-place donors preserve the original tracks.
+KayKit donors retain the published in-place tracks. The MCP loads those pins
+from `animation-catalog-kaykit.json` beside the UAL-only catalog Studio reads.

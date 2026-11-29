@@ -1,4 +1,5 @@
 import type { AnimationReport } from "./inspect.js";
+import kaykitCatalog from "./animation-catalog-kaykit.json" with { type: "json" };
 import pinnedCatalog from "./animation-catalog.json" with { type: "json" };
 
 export type RigLibraryVariant = "in_place" | "root_motion";
@@ -122,14 +123,11 @@ export interface PinnedCatalogClip {
   donor: { url: string; sha256: string; bytes: number; joints: number };
 }
 
-interface PinnedCatalogShape {
-  exporterVersion: string;
-  clips: PinnedCatalogClip[];
-}
-
-const PINNED_CATALOG = pinnedCatalog as PinnedCatalogShape;
-
-export const PINNED_CLIPS: readonly PinnedCatalogClip[] = PINNED_CATALOG.clips;
+// Studio reads the UAL JSON directly. Only the MCP combines the two catalogs.
+export const PINNED_CLIPS: readonly PinnedCatalogClip[] = [
+  ...pinnedCatalog.clips.map((clip) => ({ ...clip, skeleton: "ual" as const })),
+  ...kaykitCatalog.clips,
+] as readonly PinnedCatalogClip[];
 
 const PINNED_DONOR_URLS = new Set(PINNED_CLIPS.map((clip) => clip.donor.url));
 
@@ -137,7 +135,7 @@ export function isPinnedDonorUrl(url: string): boolean {
   return PINNED_DONOR_URLS.has(url);
 }
 
-export const PINNED_CATALOG_VERSION = PINNED_CATALOG.exporterVersion;
+export const PINNED_CATALOG_VERSION = pinnedCatalog.exporterVersion;
 
 export function pinnedDonorFor(
   id: string,
