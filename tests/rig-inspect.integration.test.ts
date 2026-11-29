@@ -230,6 +230,7 @@ describe("asset_inspect_rig", () => {
       "aether-02-retopo",
       "ual1",
       "ual2",
+      "kaykit",
     ]);
   });
 

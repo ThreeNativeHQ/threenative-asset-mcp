@@ -361,3 +361,35 @@ describe("itch curated model packs", () => {
     }
   });
 });
+
+describe("animation-library", () => {
+  it("searches UAL jump donors and resolves the exact variant to its pinned file", async () => {
+    const provider = createAssetAdapters().find((adapter) => adapter.id === "animation-library");
+    expect(provider).toBeDefined();
+    const { items } = await provider!.search("jump", ["animation"], 50, signal());
+    expect(items.filter((item) => item.nativeId.startsWith("ual"))).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: expect.stringMatching(/jump/i), canDownloadNow: true }),
+      ]),
+    );
+    const { nativeId, sourceUrl } = items.find((item) => item.nativeId.startsWith("ual"))!;
+    const result = await provider!.get(nativeId, { format: "glb" }, signal());
+    expect(result.files).toMatchObject([
+      { url: sourceUrl, metadata: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } },
+    ]);
+    expect((await provider!.get(nativeId, { format: "fbx" }, signal())).files).toEqual([]);
+    expect((await provider!.search("jump", ["3d-model"], 50, signal())).items).toEqual([]);
+  });
+
+  it("finds directional walking and offers the KayKit melee slices for sword slash", async () => {
+    const provider = createAssetAdapters().find((adapter) => adapter.id === "animation-library")!;
+    const search = (query: string) => provider.search(query, ["animation"], 10, signal());
+    expect((await search("walk backwards")).items[0]?.title).toBe("Walking_Backwards");
+    expect((await search("sword slash")).items.map((item) => item.title)).toContain(
+      "Melee_1H_Attack_Slice_Horizontal",
+    );
+    expect((await search("kaykit strafe left in place")).items.map((item) => item.nativeId))
+      .toEqual(["kaykit/Running_Strafe_Left/in_place"]);
+    expect((await search("kaykit strafe left root motion")).items).toEqual([]);
+  });
+});

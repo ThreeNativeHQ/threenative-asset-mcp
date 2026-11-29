@@ -145,3 +145,19 @@ false` and a `bakeCall` field: install the package, then run that call in a scri
 Refresh the catalog after each package release:
 `npx tsx scripts/gen-procedural-catalog.ts <path to packages/procedural-environment>`. The JSON
 records the package version it came from. Add a search word the names lack to `ALIASES` in that script.
+
+
+## Pinned animation library
+
+`animation-library` searches single-clip CC0 GLBs from Quaternius UAL1/UAL2
+and [KayKit Character Animations 1.1](https://kaylousberg.itch.io/kaykit-character-animations).
+The KayKit catalog uses all eight Rig_Medium GLB sets from the official ZIP
+(SHA-256 `65882f31f905ad2e953819648a59287cdeab8f623908d5ef701971d3758be20f`).
+The repeated T-pose is stored once for calibration and excluded from search.
+
+The release `animation-assets-v0.9.0` contains the KayKit donor GLBs. Older UAL
+pins still use `animation-assets-v0.8.0`. The downloader accepts catalog-pinned
+URLs and verifies the file size and SHA-256 before publishing the download locally.
+
+KayKit donors retain the published in-place tracks. The MCP loads those pins
+from `animation-catalog-kaykit.json` beside the UAL-only catalog Studio reads.

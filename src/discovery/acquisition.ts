@@ -19,6 +19,7 @@ import {
   DirectAssetDownloader,
   type DirectAssetProvider,
 } from "../download/direct-asset-downloader.js";
+import { isPinnedDonorUrl } from "../rig/catalog.js";
 import { ThreeNativeCatalogClient } from "../threenative/client.js";
 import type { AssetDetail, AssetFile } from "./types.js";
 
@@ -80,7 +81,10 @@ export function validateFiles(detail: AssetDetail): void {
       kenney: ["kenney.nl"],
       threenative: new ThreeNativeCatalogClient().hosts(),
     };
-    if (!hosts[detail.asset.provider]?.includes(url.hostname))
+    const allowed = detail.asset.provider === "animation-library"
+      ? isPinnedDonorUrl(url.href)
+      : hosts[detail.asset.provider]?.includes(url.hostname);
+    if (!allowed)
       throw new AcquisitionError("Unsupported asset file URL.");
     if (
       file.sizeBytes !== undefined &&
