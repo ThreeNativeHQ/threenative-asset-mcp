@@ -11,6 +11,7 @@ it("rejects unscored, low-quality and non-CC0 rows at the curation boundary", ()
     pipelineVersion: 1, verdict: { quality: 4, branding: false, defects: [] },
   };
   expect(Approved3dAssets.safeParse([row]).success).toBe(true);
+  expect(Approved3dAssets.safeParse([{ ...row, nativeId: "crate--123", sourceUrl: "https://3dassets.dev/assets/crate--123" }]).success).toBe(true);
   for (const invalid of [{ ...row, verdict: undefined }, { ...row, verdict: { ...row.verdict, quality: 3 } }, { ...row, license: "cc-by-4.0" }])
     expect(Approved3dAssets.safeParse([invalid]).success).toBe(false);
 });

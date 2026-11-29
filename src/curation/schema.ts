@@ -40,7 +40,7 @@ export const ApprovedAbo = z.array(Candidate.extend({
 
 export const ASSETS3D_CDN = "cdn.3dassets.dev";
 export const Candidate3dAssets = z.object({
-  nativeId: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).max(200),
+  nativeId: z.string().regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$/u).max(200),
   title: z.string().trim().min(1).max(500),
   category: z.string().min(1), subtype: z.string().min(1), tags: z.array(z.string()),
   sourceUrl: z.string(), cdnUrl: z.string().url().refine((value) => {
