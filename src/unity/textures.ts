@@ -3,20 +3,137 @@
  *
  * Decoders: `sharp` reads PNG, JPEG, TIFF, GIF and WebP. It cannot read TGA or PSD (checked against
  * sharp 0.35.4: both fail with "unsupported image format"), so TGA is decoded here and PSD goes through
- * `ag-psd` (MIT). Nothing else in this module touches colour management: bytes stay bytes. A normal map
+ * `ag-psd` (MIT), fetched on the first PSD import rather than installed with every copy of this server
+ * (5 MB, PRD-942). Nothing else in this module touches colour management: bytes stay bytes. A normal map
  * or a mask is therefore linear by construction, and only a texture that Unity marks `sRGBTexture: 0`
  * in a colour slot is re-encoded.
  */
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { createRequire } from "node:module";
+// A cache directory and an install path are host paths, not Unity asset paths: `join` from posix
+// would build `C:\…/node_modules/ag-psd` on Windows.
+import { join } from "node:path";
 import { extname } from "node:path/posix";
+import { promisify } from "node:util";
 
-import { initializeCanvas, readPsd } from "ag-psd";
 import sharp from "sharp";
+
+const execFileAsync = promisify(execFile);
+
+type AgPsd = typeof import("ag-psd");
 
 export class UnityTextureError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "UnityTextureError";
+  }
+}
+
+/** The release the Unity PSD path was proven against; a fetched copy is pinned to it. */
+const AG_PSD_VERSION = "31.0.3";
+
+/**
+ * Where the one-time `ag-psd` fetch installs: the OS cache directory this server already provisions
+ * its asset toolchain into, so an agent that imports a PSD pays for it once per machine.
+ */
+export function psdCacheDirectory(environment: NodeJS.ProcessEnv = process.env): string {
+  const cacheRoot = environment.XDG_CACHE_HOME?.trim() || join(homedir(), ".cache");
+  return join(cacheRoot, "threenative-asset-mcp", "ag-psd");
+}
+
+export interface IAgPsdOptions {
+  /** Where a fetch installs. Defaults to `psdCacheDirectory()`. */
+  readonly prefix?: string;
+  /** The installed copy, a test forcing the fetch by rejecting. */
+  readonly importInstalled?: () => Promise<AgPsd>;
+  /** Runs `npm install`; a test replaces it to prove the command without a network. */
+  readonly runCommand?: (
+    file: string,
+    args: readonly string[],
+    options: { readonly shell?: boolean; readonly timeout?: number },
+  ) => Promise<unknown>;
+  /** `process.platform`; a test passes `win32` to prove npm runs through a shell there. */
+  readonly platform?: NodeJS.Platform;
+}
+
+/** One fetch per cache directory, so two PSDs importing at once run one `npm install`. */
+const fetchByCache = new Map<string, Promise<AgPsd>>();
+
+/**
+ * One argument safe to hand `cmd.exe`. With `shell: true` Node joins the arguments into a command
+ * line without quoting them, so a cache path such as `C:\Users\John Doe\…` splits at the space and
+ * npm installs into the wrong place. Whitespace or a cmd metacharacter gets double quotes.
+ */
+function shellArgument(argument: string): string {
+  return /[\s&|<>^()"]/u.test(argument) ? `"${argument.replaceAll('"', '""')}"` : argument;
+}
+
+/**
+ * `ag-psd`, from the tree it was installed in or else fetched once into the cache above. A missing
+ * copy is not a dependency error: PSD import is rare enough that paying 5 MB for every install is
+ * worse than one wait, and the error names the exact command when the fetch fails (PRD-942).
+ */
+export function loadAgPsd(options: IAgPsdOptions = {}): Promise<AgPsd> {
+  const prefix = options.prefix ?? psdCacheDirectory();
+  const pending = fetchByCache.get(prefix);
+  if (pending !== undefined) return pending;
+  const attempt = resolveAgPsd({ ...options, prefix });
+  fetchByCache.set(prefix, attempt);
+  // A failed fetch is not the answer: the next import tries again instead of reusing the failure.
+  void attempt.catch(() => {
+    if (fetchByCache.get(prefix) === attempt) fetchByCache.delete(prefix);
+  });
+  return attempt;
+}
+
+async function resolveAgPsd(options: IAgPsdOptions & { prefix: string }): Promise<AgPsd> {
+  const importInstalled = options.importInstalled ?? (() => import("ag-psd") as Promise<AgPsd>);
+  try {
+    return await importInstalled();
+  } catch {
+    // Not installed in this tree: fetch it into the server's own cache below.
+  }
+  const { prefix } = options;
+  const installed = join(prefix, "node_modules", "ag-psd");
+  // This string and the error below are for a human to paste: the prefix is quoted so a path with
+  // a space works, and `--ignore-scripts` keeps the fetched copy from running install hooks.
+  const command = `npm install --no-save --ignore-scripts --prefix "${prefix}" ag-psd@${AG_PSD_VERSION}`;
+  // A folder is not an install: a half-finished fetch leaves `node_modules/ag-psd` without its
+  // package.json, and treating that as done would fail every later import until someone cleaned it.
+  if (!existsSync(join(installed, "package.json"))) {
+    const platform = options.platform ?? process.platform;
+    // Windows starts a `.cmd` shim through a shell, never directly, and a shell needs its spaces quoted.
+    const shell = platform === "win32";
+    const args = [
+      "install",
+      "--no-save",
+      "--ignore-scripts",
+      "--prefix",
+      prefix,
+      `ag-psd@${AG_PSD_VERSION}`,
+    ];
+    try {
+      await (options.runCommand ?? execFileAsync)("npm", shell ? args.map(shellArgument) : args, {
+        shell,
+        timeout: 180_000,
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      throw new UnityTextureError(
+        `PSD import needs ag-psd and fetching it failed (${reason}). Run \`${command}\` once, then import the Unity project again.`,
+      );
+    }
+  }
+  try {
+    return createRequire(join(prefix, "package.json"))("ag-psd") as AgPsd;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    throw new UnityTextureError(
+      `PSD import needs ag-psd and ${installed} could not be loaded (${reason}). Run \`${command}\` once, then import the Unity project again.`,
+    );
   }
 }
 
@@ -149,19 +266,16 @@ function readTgaPixel(buffer: Buffer, at: number, depth: number, alphaBits: numb
   return [buffer[at + 2]!, buffer[at + 1]!, buffer[at]!, depth === 32 ? buffer[at + 3]! : 255];
 }
 
-let psdReady = false;
-function decodePsd(buffer: Buffer, maxPixels: number): DecodedImage {
+async function decodePsd(buffer: Buffer, maxPixels: number): Promise<DecodedImage> {
   if (buffer.length >= 22) assertPixelBudget(buffer.readUInt32BE(18), buffer.readUInt32BE(14), maxPixels, "The PSD");
-  if (!psdReady) {
-    // ag-psd wants a canvas factory even when `useImageData` keeps it from drawing on one.
-    initializeCanvas(
-      () => {
-        throw new UnityTextureError("PSD decoding needs no canvas; a canvas was requested.");
-      },
-      (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: "srgb" }) as ImageData,
-    );
-    psdReady = true;
-  }
+  const { initializeCanvas, readPsd } = await loadAgPsd();
+  // ag-psd wants a canvas factory even when `useImageData` keeps it from drawing on one.
+  initializeCanvas(
+    () => {
+      throw new UnityTextureError("PSD decoding needs no canvas; a canvas was requested.");
+    },
+    (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4), colorSpace: "srgb" }) as ImageData,
+  );
   const psd = readPsd(buffer, { skipLayerImageData: true, skipThumbnail: true, useImageData: true });
   if (!psd.imageData) {
     throw new UnityTextureError("The PSD has no flattened composite image. Save it again with Maximize Compatibility on.");
@@ -196,7 +310,7 @@ export async function decodeTexture(file: string, unityPath: string, maxPixels =
   const buffer = await readFile(file);
   try {
     if (extension === ".tga") return decodeTga(buffer, maxPixels);
-    if (extension === ".psd" || buffer.subarray(0, 4).toString("latin1") === "8BPS") return decodePsd(buffer, maxPixels);
+    if (extension === ".psd" || buffer.subarray(0, 4).toString("latin1") === "8BPS") return await decodePsd(buffer, maxPixels);
     return await decodeWithSharp(buffer, maxPixels);
   } catch (error) {
     if (error instanceof UnityTextureError) throw error;

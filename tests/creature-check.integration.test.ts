@@ -12,6 +12,7 @@ import {
   checkCreature,
   validateClaimsMetrics,
 } from "../src/creature/check.js";
+import { assertPinnedPlaywright, pinnedPlaywrightArgument } from "./helpers/packed-consumer.js";
 import type {
   CreatureGlbInspection,
   CreatureRunner,
@@ -137,9 +138,19 @@ beforeAll(async () => {
   const tarball = join(packageDirectory, packed[0]?.filename ?? "");
   const consumerDirectory = join(packageDirectory, "consumer");
   npm(
-    ["install", "--ignore-scripts", "--no-package-lock", "--prefix", consumerDirectory, tarball],
+    [
+      "install",
+      "--ignore-scripts",
+      "--no-package-lock",
+      "--prefix",
+      consumerDirectory,
+      tarball,
+      // A real game installs the browser it runs; without this npm pulls the newest peer instead.
+      pinnedPlaywrightArgument(),
+    ],
     resolve("."),
   );
+  assertPinnedPlaywright(consumerDirectory);
   installedCommand = join(consumerDirectory, "node_modules", ".bin", "threenative-asset-mcp");
   expect(existsSync(installedCommand)).toBe(true);
 }, 30_000);

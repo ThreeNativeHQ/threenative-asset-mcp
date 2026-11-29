@@ -32,6 +32,7 @@ import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CreaturePublicationHooks, CreatureRunner } from "../src/creature/runner.js";
+import { assertPinnedPlaywright, pinnedPlaywrightArgument } from "./helpers/packed-consumer.js";
 
 const WYVERN_SPEC = {
   name: "ember_crown_wyvern",
@@ -228,7 +229,20 @@ beforeAll(async () => {
   ) as Array<{ filename: string }>;
   const tarball = join(packageDirectory, packed[0]?.filename ?? "");
   const consumerDirectory = join(packageDirectory, "consumer");
-  npm(["install", "--ignore-scripts", "--no-package-lock", "--prefix", consumerDirectory, tarball], resolve("."));
+  npm(
+    [
+      "install",
+      "--ignore-scripts",
+      "--no-package-lock",
+      "--prefix",
+      consumerDirectory,
+      tarball,
+      // A real game installs the browser it runs; without this npm pulls the newest peer instead.
+      pinnedPlaywrightArgument(),
+    ],
+    resolve("."),
+  );
+  assertPinnedPlaywright(consumerDirectory);
   installedCommand = join(consumerDirectory, "node_modules", ".bin", "threenative-asset-mcp");
   const installedRunnerUrl = pathToFileURL(
     join(consumerDirectory, "node_modules", "threenative-asset-mcp", "dist", "creature", "runner.js"),

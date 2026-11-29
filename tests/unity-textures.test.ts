@@ -1,19 +1,21 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { writePsd } from "ag-psd";
 import sharp from "sharp";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { readTextureSettings } from "../src/unity/settings.js";
 import {
   type DecodedImage,
+  type IAgPsdOptions,
   UnityTextureError,
   decodeTexture,
   decodeTga,
   encodePng,
   limitTextureSize,
   heightToNormal,
+  loadAgPsd,
   renderRecipe,
 } from "../src/unity/textures.js";
 import { scratchDirectory } from "./helpers/unity-fixtures.js";
@@ -115,6 +117,171 @@ describe("texture file formats", () => {
     const psd = join(directory, "e");
     await writeFile(psd, Buffer.concat([Buffer.from("8BPS"), Buffer.from([0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 2, 0, 8, 0, 3])]));
     await expect(decodeTexture(psd, "Assets/T/e.psd")).rejects.toBeInstanceOf(UnityTextureError);
+  });
+});
+
+describe("ag-psd is fetched on the first PSD import (PRD-942)", () => {
+  const absent = () => Promise.reject(new Error("ag-psd is not installed"));
+
+  /** Stands in for a successful `npm install`: the package appears under the prefix. */
+  const installer =
+    (prefix: string, commands: string[][], shells: boolean[]): NonNullable<IAgPsdOptions["runCommand"]> =>
+    async (_file, args, options) => {
+      commands.push([...(args ?? [])]);
+      shells.push(options?.shell === true);
+      await symlink(join(process.cwd(), "node_modules"), join(prefix, "node_modules"), "dir");
+      return { stderr: "", stdout: "" };
+    };
+
+  /** A complete install: the package.json the loader checks, plus a module it can require. */
+  async function writeInstalledAgPsd(prefix: string): Promise<void> {
+    const directory = join(prefix, "node_modules", "ag-psd");
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "package.json"), JSON.stringify({ name: "ag-psd", version: "31.0.3", main: "index.js" }));
+    await writeFile(join(directory, "index.js"), "exports.readPsd = () => undefined;\n");
+  }
+
+  it("installs the pinned copy into the cache once and loads it from there", async () => {
+    const prefix = await scratchDirectory("ag-psd-");
+    const commands: string[][] = [];
+    const runCommand = installer(prefix, commands, []);
+    const loaded = await loadAgPsd({ importInstalled: absent, prefix, runCommand });
+    expect(commands).toEqual([["install", "--no-save", "--ignore-scripts", "--prefix", prefix, "ag-psd@31.0.3"]]);
+    expect(typeof loaded.readPsd).toBe("function");
+    // The second call returns the memoized fetch, not a fresh one: same promise, one npm.
+    expect(typeof (await loadAgPsd({ importInstalled: absent, prefix, runCommand })).readPsd).toBe("function");
+    expect(commands).toHaveLength(1);
+  });
+
+  it("skips npm when the cache already holds an installed package", async () => {
+    // A fresh module, so the memo holds nothing for this prefix: what answers is the cache check.
+    vi.resetModules();
+    const fresh = await import("../src/unity/textures.js");
+    const prefix = await scratchDirectory("ag-psd-");
+    await writeInstalledAgPsd(prefix);
+    const commands: string[][] = [];
+    const loaded = await fresh.loadAgPsd({ importInstalled: absent, prefix, runCommand: installer(prefix, commands, []) });
+    expect(commands).toEqual([]);
+    expect(typeof loaded.readPsd).toBe("function");
+  });
+
+  it("installs again when the cache folder exists but its package does not", async () => {
+    const prefix = await scratchDirectory("ag-psd-");
+    // A half-finished fetch: the folder is there, the package.json is not.
+    await mkdir(join(prefix, "node_modules", "ag-psd"), { recursive: true });
+    const commands: string[][] = [];
+    const loaded = await loadAgPsd({
+      importInstalled: absent,
+      prefix,
+      runCommand: async (_file, args) => {
+        commands.push([...(args ?? [])]);
+        await writeInstalledAgPsd(prefix);
+        return { stderr: "", stdout: "" };
+      },
+    });
+    expect(commands).toHaveLength(1);
+    expect(typeof loaded.readPsd).toBe("function");
+  });
+
+  it("runs one install for two imports that arrive together", async () => {
+    const prefix = await scratchDirectory("ag-psd-");
+    const commands: string[][] = [];
+    // Hold the first install open so the second import provably arrives inside its window; with a
+    // cache that remembers the pending fetch, it never starts a second npm.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const runCommand: NonNullable<IAgPsdOptions["runCommand"]> = async (_file, args) => {
+      commands.push([...args]);
+      await gate;
+      await symlink(join(process.cwd(), "node_modules"), join(prefix, "node_modules"), "dir");
+      return { stderr: "", stdout: "" };
+    };
+    const first = loadAgPsd({ importInstalled: absent, prefix, runCommand });
+    const second = loadAgPsd({ importInstalled: absent, prefix, runCommand });
+    // Both callers are past their first await; nothing has been installed yet.
+    await new Promise((resolve) => setImmediate(resolve));
+    release();
+    await Promise.all([first, second]);
+    expect(commands).toHaveLength(1);
+    expect(first).toBe(second);
+  });
+
+  it("quotes a cache path with a space for cmd.exe on Windows", async () => {
+    const directory = await scratchDirectory("ag-psd-win-");
+    // `C:\Users\John Doe\…` is an ordinary Windows profile path, and `shell: true` joins the
+    // arguments into a command line: unquoted, npm reads `--prefix C:\Users\John` and installs
+    // somewhere else. The exact arguments are what this case pins.
+    const prefix = join(directory, "John Doe", "threenative-asset-mcp", "ag-psd");
+    await mkdir(prefix, { recursive: true });
+    const commands: string[][] = [];
+    const shells: boolean[] = [];
+    await loadAgPsd({
+      importInstalled: absent,
+      platform: "win32",
+      prefix,
+      runCommand: async (_file, args, options) => {
+        commands.push([...(args ?? [])]);
+        shells.push(options?.shell === true);
+        await writeInstalledAgPsd(prefix);
+        return { stderr: "", stdout: "" };
+      },
+    });
+    expect(shells).toEqual([true]);
+    expect(commands).toEqual([
+      ["install", "--no-save", "--ignore-scripts", "--prefix", `"${prefix}"`, "ag-psd@31.0.3"],
+    ]);
+  });
+
+  it("runs npm through a shell only on Windows", async () => {
+    const shells: boolean[] = [];
+    for (const platform of ["win32", "linux"] as const) {
+      const prefix = await scratchDirectory(`ag-psd-${platform}-`);
+      await loadAgPsd({
+        importInstalled: absent,
+        platform,
+        prefix,
+        runCommand: installer(prefix, [], shells),
+      });
+    }
+    expect(shells).toEqual([true, false]);
+  });
+
+  it("names ag-psd and the exact install command when the fetch fails", async () => {
+    const prefix = "/nonexistent/threenative asset-mcp/ag-psd";
+    await expect(
+      loadAgPsd({
+        importInstalled: absent,
+        prefix,
+        runCommand: async () => {
+          throw new Error("npm ERR! network");
+        },
+      }),
+    ).rejects.toThrow(
+      `PSD import needs ag-psd and fetching it failed (npm ERR! network). Run \`npm install --no-save --ignore-scripts --prefix "${prefix}" ag-psd@31.0.3\` once, then import the Unity project again.`,
+    );
+  });
+
+  it("fetches again after a failed attempt instead of remembering the failure", async () => {
+    const prefix = await scratchDirectory("ag-psd-");
+    await expect(
+      loadAgPsd({
+        importInstalled: absent,
+        prefix,
+        runCommand: async () => {
+          throw new Error("npm ERR! network");
+        },
+      }),
+    ).rejects.toThrow(/fetching it failed/u);
+    const commands: string[][] = [];
+    const loaded = await loadAgPsd({
+      importInstalled: absent,
+      prefix,
+      runCommand: installer(prefix, commands, []),
+    });
+    expect(commands).toHaveLength(1);
+    expect(typeof loaded.readPsd).toBe("function");
   });
 });
 
