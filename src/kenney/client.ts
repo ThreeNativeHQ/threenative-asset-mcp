@@ -85,6 +85,11 @@ export function parseKenneyListing(html: string): { entries: KenneyEntry[]; trun
   const cards = html
     .split(/<div\b[^>]*\bclass\s*=\s*["'][^"']*\basset\b[^"']*["'][^>]*>/i)
     .slice(1);
+  // A search with no match is an answer: kenney.nl serves it as HTTP 200, no asset card, and one
+  // paragraph saying so (`/assets?search=sword`, 2026-11-30). Only a page with neither is a schema
+  // change, so an ordinary miss stops being reported as `KENNEY_UPSTREAM_CHANGED`.
+  if (cards.length === 0 && /no results were found/i.test(html))
+    return { entries: [], truncated: false };
   if (cards.length === 0 || cards.length > 100)
     throw new KenneyClientError(
       "KENNEY_UPSTREAM_CHANGED",

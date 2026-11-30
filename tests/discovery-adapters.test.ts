@@ -269,6 +269,14 @@ describe("federated provider adapters", () => {
 });
 
 const listing = `<h1>Assets</h1><div class='asset'><h2><a href='https://kenney.nl/assets/nature-kit'>Nature Kit</a></h2><a href='/assets/category:3D'>3D</a></div><a href='/assets/page:2'>2</a>`;
+/** kenney.nl/assets?search=sword, 2026-11-30, 10,705 bytes: a match-less search is HTTP 200 with no asset
+ * card and the site's own paragraph saying so. Trimmed to the parts the parser reads. */
+const emptyListing = `<h1>Assets</h1>
+		<div class='row margin-top'>
+			<p class='text-center lato'>Unfortunately, no results were found for your search</p>
+		</div>
+		<div class='row text-center margin-top'>
+			<div class='col'>`;
 const detail = `<h1>Nature Kit</h1><table><tr><td>Category</td><td><a href='/assets/category:3D'>3D</a></td></tr><tr><td>License</td><td><a href='https://creativecommons.org/publicdomain/zero/1.0/'>Creative Commons CC0</a></td></tr></table><p>The game assets you're about to download are available for free.</p><a id='donate-text' href='https://kenney.nl/media/pages/assets/nature-kit/abc-123/kenney_nature-kit.zip'>Continue without donating...</a>`;
 
 describe("bounded Kenney metadata", () => {
@@ -308,6 +316,14 @@ describe("bounded Kenney metadata", () => {
         "nature-kit",
       ),
     ).toThrow();
+    expect(() => parseKenneyListing("<html>Different page layout</html>")).toThrow();
+  });
+  it("answers a search with no match as an empty page, not a changed schema", () => {
+    // A query Kenney does not stock is an answer, not an incident: read literally, the missing card made
+    // every such search an `error` report, and the federation rendered that as "Provider request failed"
+    // for 6 of 9 ordinary prop words.
+    expect(parseKenneyListing(emptyListing)).toEqual({ entries: [], truncated: false });
+    // A page that neither lists an asset nor says the search was empty is still a schema change.
     expect(() => parseKenneyListing("<html>Different page layout</html>")).toThrow();
   });
   it("makes one listing request, no catalog crawl, and rejects redirect responses", async () => {
