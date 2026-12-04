@@ -8,6 +8,14 @@ A [Model Context Protocol](https://modelcontextprotocol.io/) server that lets AI
 download game-ready 3D assets, textures, HDRIs, animations and audio. It gives each provider structured
 search, metadata and guarded downloads, and it converts owned Unreal/Fab packs and Unity Asset Store packages to GLB.
 
+Start the local stdio server from your project directory:
+
+```sh
+npx -y threenative-asset-mcp
+```
+
+See [MCP tool permissions and security](docs/security.md) for write locations, credentials, and subprocesses.
+
 > **Status: experimental.** Fab's `/i/*` JSON routes are undocumented and can change or restrict automated
 > access. Sketchfab licenses vary per model. Review each provider's terms and each asset's license.
 > Unreal and Unity support cover specific formats and verified cases; they do not certify whole packs.
