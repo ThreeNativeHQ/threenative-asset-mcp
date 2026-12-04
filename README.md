@@ -1,5 +1,6 @@
 # threenative-asset-mcp
 
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![npm version](https://img.shields.io/npm/v/threenative-asset-mcp)](https://www.npmjs.com/package/threenative-asset-mcp)
 [![Node.js requirement](https://img.shields.io/node/v/threenative-asset-mcp)](package.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/ThreeNativeHQ/threenative-asset-mcp/ci.yml?branch=main&label=CI)](https://github.com/ThreeNativeHQ/threenative-asset-mcp/actions/workflows/ci.yml)
@@ -7,6 +8,14 @@
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that lets AI clients find, inspect and
 download game-ready 3D assets, textures, HDRIs, animations and audio. It gives each provider structured
 search, metadata and guarded downloads, and it converts owned Unreal/Fab packs and Unity Asset Store packages to GLB.
+
+Start the local stdio server from your project directory:
+
+```sh
+npx -y threenative-asset-mcp
+```
+
+See [MCP tool permissions and security](docs/security.md) for write locations, credentials, and subprocesses.
 
 > **Status: experimental.** Fab's `/i/*` JSON routes are undocumented and can change or restrict automated
 > access. Sketchfab licenses vary per model. Review each provider's terms and each asset's license.
@@ -213,6 +222,4 @@ licensed asset files. Before a pull request, read [AGENTS.md](AGENTS.md) and run
 
 ## License
 
-The package declares **UNLICENSED** in [package.json](package.json). No open-source license is granted.
-Downloaded assets and external tools keep their own licenses and terms. Public availability does not grant
-redistribution rights.
+The Asset MCP source is available under the [MIT License](LICENSE). Downloaded assets, bundled third-party components and external tools retain their own licenses and terms. See [third-party notices](THIRD_PARTY_NOTICES.md).
