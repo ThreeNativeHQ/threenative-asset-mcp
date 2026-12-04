@@ -1,6 +1,6 @@
 # PRD-946 — Open-Source SPDX License, Dependency Vulnerability Remediation, and MCP Security Policy
 
-**Status:** IN PROGRESS. MIT `0.24.1` is on npm and pinned on engine `develop`. Studio propagation awaits a published engine release.
+**Status:** IN PROGRESS. MIT `0.24.1` is on npm and pinned in engine `main`. Studio propagation awaits a qualified, published engine release.
 **Priority:** P1 — `package.json:37` publishes `threenative-asset-mcp@0.24.0` as `"license": "UNLICENSED"` with no `LICENSE` file, `npm audit` reports 8 vulnerabilities (6 high, 2 moderate), and there is no `docs/security.md` documenting tool write/exec scopes, blocking security-graded MCP directories (`awesome-3d-skills`, PolicyLayer, Glama, Smithery) and developer trust (AC-1 to AC-4).
 **Complexity:** 2 (LOW)
 **Owner:** João
@@ -48,7 +48,7 @@ Complexity: 2 → LOW; risk override: none (1–5 implementation files = 1, depe
 
 ## Blocked on
 
-- João authorized the pin merge to `develop`, where it landed as `66a87065a72d75ca14ab6706da67671d65b0bd84`. The Studio update requires a separately approved engine promotion and a published engine cohort. [Engine PR #873 verification](https://github.com/ThreeNativeHQ/threenative-engine/pull/873#issuecomment-7427489639).
+- João authorized the pin merge to `develop`, where it landed as `66a87065a72d75ca14ab6706da67671d65b0bd84`. The pin subsequently reached engine `main` in PR #874 at `3482a7656a156f928b6de4fa60483479df6a96b2`. The Studio update requires a qualified engine cohort published to npm. [Engine pin verification](https://github.com/ThreeNativeHQ/threenative-engine/pull/873#issuecomment-7427489639) · [Engine promotion](https://github.com/ThreeNativeHQ/threenative-engine/pull/874).
 
 ## Integration Ledger
 
