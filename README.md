@@ -1,5 +1,6 @@
 # threenative-asset-mcp
 
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![npm version](https://img.shields.io/npm/v/threenative-asset-mcp)](https://www.npmjs.com/package/threenative-asset-mcp)
 [![Node.js requirement](https://img.shields.io/node/v/threenative-asset-mcp)](package.json)
 [![CI](https://img.shields.io/github/actions/workflow/status/ThreeNativeHQ/threenative-asset-mcp/ci.yml?branch=main&label=CI)](https://github.com/ThreeNativeHQ/threenative-asset-mcp/actions/workflows/ci.yml)
@@ -221,6 +222,4 @@ licensed asset files. Before a pull request, read [AGENTS.md](AGENTS.md) and run
 
 ## License
 
-The package declares **UNLICENSED** in [package.json](package.json). No open-source license is granted.
-Downloaded assets and external tools keep their own licenses and terms. Public availability does not grant
-redistribution rights.
+The Asset MCP source is available under the [MIT License](LICENSE). Downloaded assets, bundled third-party components and external tools retain their own licenses and terms. See [third-party notices](THIRD_PARTY_NOTICES.md).

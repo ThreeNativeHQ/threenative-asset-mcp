@@ -41,14 +41,14 @@ Complexity: 2 → LOW; risk override: none (1–5 implementation files = 1, depe
 
 ## Acceptance Criteria
 
-- [ ] AC-1 [local]: `package.json` declares a valid open-source SPDX `"license"` (non-`UNLICENSED`), `"files"` includes `"LICENSE"`, root `LICENSE` exists, plus `README.md` documents the license, one-command start, and `docs/security.md` link — proof: `node -e "const p=require('./package.json'); if(!p.license||p.license==='UNLICENSED'||!p.files.includes('LICENSE')) process.exit(1)" && test -s LICENSE && rg -q "docs/security\.md" README.md` — Evidence: pending.
+- [x] AC-1 [local]: `package.json` declares a valid open-source SPDX `"license"` (non-`UNLICENSED`), `"files"` includes `"LICENSE"`, root `LICENSE` exists, plus `README.md` documents the license, one-command start, and `docs/security.md` link — proof: `node -e "const p=require('./package.json'); if(!p.license||p.license==='UNLICENSED'||!p.files.includes('LICENSE')) process.exit(1)" && test -s LICENSE && rg -q "docs/security\.md" README.md` — Evidence: MIT metadata, license file and README checks passed. The npm pack dry run for 0.24.1 included the license.
 - [x] AC-2 [local]: Production dependency vulnerabilities flagged by `npm audit` are resolved (`0` high/critical production advisories) while `npm run typecheck` stays green — proof: `npm audit --omit=dev --audit-level=high && npm run typecheck` — Evidence: clean production and full audit after `npm ci`, with `npm run typecheck` passing on Node 22.22.0.
 - [ ] AC-3 [local]: `docs/security.md` classifies every registered MCP tool's read/write/subprocess/credential scope, verified dynamically against `tools/list` by `tests/security-docs.test.ts` — proof: `npx vitest run tests/security-docs.test.ts && npm run test:smoke` — Evidence: the in-process registry parity test passed for detailed and Studio profiles in both texture modes, including conditional creature tools. Packed stdio smoke pending.
 - [ ] AC-4 [local]: Full build with existing CI unit suite passes after license plus dependency upgrades — proof: `npm run build && npm run test:ci` — Evidence: pending.
 
 ## Blocked on
 
-- Confirmation of final SPDX license choice (`MIT` matching `threenative-engine-mcp` vs `Apache-2.0` matching `threenative-sculpt-mcp`) and coordinated `sharp` pin bump in `threenative-engine`'s `@threenative/procedural-environment` if needed for zero transitive audit findings — unblocked by João.
+- João selected MIT on 2026-12-04. The Sharp override cleared the audit without a separate engine release.
 - Publishing the updated `threenative-asset-mcp` version to npm (`npm publish`) plus bumping `threenative-engine` and `threenative-live-studio` via `threenative-release-chain` — unblocked by João.
 
 ## Integration Ledger
@@ -76,7 +76,7 @@ Complexity: 2 → LOW; risk override: none (1–5 implementation files = 1, depe
 **Implementation:**
 1. Update `package.json` `"license"` from `"UNLICENSED"` to the owner-approved SPDX identifier (default `MIT`), add `"LICENSE"` to `"files"`, and create root `LICENSE`.
 2. Update `README.md` header/intro with the SPDX license badge, one-command start (`npx -y threenative-asset-mcp`), concrete outcome summary for directory reviewers, and link to `docs/security.md`.
-- [ ] `package.json`, `LICENSE`, plus `README.md` publish clean open-source license metadata and directory onboarding copy — proof: `node -e "const p=require('./package.json'); if(!p.license||p.license==='UNLICENSED'||!p.files.includes('LICENSE')) process.exit(1)" && test -s LICENSE && rg -q "docs/security\.md" README.md` — covers AC-1.
+- [x] `package.json`, `LICENSE`, plus `README.md` publish clean open-source license metadata and directory onboarding copy — proof: `node -e "const p=require('./package.json'); if(!p.license||p.license==='UNLICENSED'||!p.files.includes('LICENSE')) process.exit(1)" && test -s LICENSE && rg -q "docs/security\.md" README.md` — covers AC-1.
 
 #### Phase 2: Dependency Vulnerability Remediation and Build Verification
 
