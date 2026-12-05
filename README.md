@@ -23,6 +23,13 @@ See [MCP tool permissions and security](docs/security.md) for write locations, c
 > Unity imports are verified on three real packs; real Unity Editor reference renders are not yet available.
 > Blendkit is optional and needs documented provider permission. Live Blendkit downloads remain **UNVERIFIED**.
 
+
+## Glama listing
+
+[![threenative-asset-mcp MCP server](https://glama.ai/mcp/servers/ThreeNativeHQ/threenative-asset-mcp/badges/score.svg)](https://glama.ai/mcp/servers/ThreeNativeHQ/threenative-asset-mcp)
+
+Browse the tools and quality score on [Glama](https://glama.ai/mcp/servers/ThreeNativeHQ/threenative-asset-mcp), or try the server online with the [MCP Inspector](https://glama.ai/mcp/inspector).
+
 ## Contents
 
 | I want to… | Read |
