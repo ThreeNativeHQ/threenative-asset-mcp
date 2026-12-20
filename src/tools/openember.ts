@@ -112,6 +112,7 @@ export const OpenEmberGenerateOutputSchema = z.object({
       height: z.number().int(),
       range: z.tuple([z.number().int(), z.number().int()]),
       step: z.number().int(),
+      secondsPerFrame: z.number().positive(),
       fitted: z.boolean(),
       crop: z.object({ x: z.number().int(), y: z.number().int(), size: z.number().int() }).nullable(),
       source: z.string(),

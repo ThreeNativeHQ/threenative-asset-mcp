@@ -186,6 +186,8 @@ export interface OpenEmberResult {
     readonly height: number;
     readonly range: readonly [number, number];
     readonly step: number;
+    /** Simulated seconds between consecutive sprite frames: dt times step. */
+    readonly secondsPerFrame: number;
     readonly fitted: boolean;
     /** Square crop in raw frame pixels, the same for every frame; null when the frame is used whole. */
     readonly crop: { readonly x: number; readonly y: number; readonly size: number } | null;
@@ -346,6 +348,12 @@ async function provision(environment: NodeJS.ProcessEnv, log: (message: string) 
       "OPENEMBER_CLI_NOT_FOUND",
       `openember-cli is not installed and Rust ${major}.${minor}+ was not found to build it${match ? ` (found ${match[0]})` : ""}. ${PREREQUISITE}`,
     );
+  }
+  // A server killed mid-build leaves its build directory (hundreds of MB of target files); clear old ones first.
+  for (const name of await readdir(cache).catch(() => [] as string[])) {
+    if (!name.startsWith("build-")) continue;
+    const info = await lstat(join(cache, name)).catch(() => undefined);
+    if (info?.isDirectory() && info.mtimeMs < Date.now() - 2 * STALE_SCRATCH_MS) await rm(join(cache, name), { recursive: true, force: true });
   }
   const work = join(cache, `build-${process.pid}-${randomUUID()}`);
   await mkdir(work, { recursive: true });
@@ -580,12 +588,48 @@ async function deriveSprite(
   return { columns, rows, frames: picks.length, crop };
 }
 
+/** The engine's own bounds, so a direct caller gets the same budgets as the MCP tool schema. */
+export const REQUEST_LIMITS = Object.freeze({
+  resolution: [16, 128],
+  frame: [1, 240],
+  flipbookFrameSize: [16, 256],
+  flipbookStep: [1, 8],
+  stillWidth: [16, 1_920],
+  stillHeight: [16, 1_080],
+  spriteFrames: 64,
+});
+
+function validateRequest(request: OpenEmberRequest): void {
+  const invalid = (message: string) => new OpenEmberError("OPENEMBER_INVALID_PARAMETER", message);
+  const int = (name: string, value: unknown, [min, max]: readonly number[]) => {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min! || value > max!) throw invalid(`${name} must be a whole number from ${min} to ${max}.`);
+  };
+  if (!OPENEMBER_PRESETS.includes(request.preset)) throw invalid(`preset must be one of ${OPENEMBER_PRESETS.join(", ")}.`);
+  if (!Array.isArray(request.outputs) || request.outputs.length === 0 || !request.outputs.every((output) => OPENEMBER_OUTPUTS.includes(output))) {
+    throw invalid(`outputs must name at least one of ${OPENEMBER_OUTPUTS.join(", ")}.`);
+  }
+  if (request.backend !== "auto" && request.backend !== "cpu") throw invalid("backend must be auto or cpu.");
+  if (typeof request.flipbookFit !== "boolean") throw invalid("flipbookFit must be true or false.");
+  int("resolution", request.resolution, REQUEST_LIMITS.resolution);
+  int("frames.start", request.frames?.start, REQUEST_LIMITS.frame);
+  int("frames.end", request.frames?.end, REQUEST_LIMITS.frame);
+  int("stillFrame", request.stillFrame, REQUEST_LIMITS.frame);
+  int("flipbookFrameSize", request.flipbookFrameSize, REQUEST_LIMITS.flipbookFrameSize);
+  int("flipbookStep", request.flipbookStep, REQUEST_LIMITS.flipbookStep);
+  int("stillSize.width", request.stillSize?.width, REQUEST_LIMITS.stillWidth);
+  int("stillSize.height", request.stillSize?.height, REQUEST_LIMITS.stillHeight);
+  if (request.frames.start > request.frames.end) throw invalid("frames.start must not exceed frames.end.");
+  if (request.outputs.includes("flipbook") && Math.floor((request.frames.end - request.frames.start) / request.flipbookStep) + 1 > REQUEST_LIMITS.spriteFrames) {
+    throw invalid(`A sprite sheet holds at most ${REQUEST_LIMITS.spriteFrames} frames; raise flipbookStep or narrow frames.`);
+  }
+}
+
 function canonicalRequest(request: OpenEmberRequest) {
   return {
     preset: request.preset,
     params: Object.fromEntries(Object.entries(request.params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     outputs: [...new Set(request.outputs)].sort(),
-    frames: { start: request.frames.start, end: request.frames.end },
+    frames: request.outputs.includes("flipbook") ? { start: request.frames.start, end: request.frames.end } : null,
     resolution: request.resolution,
     flipbook: request.outputs.includes("flipbook")
       ? { frameSize: request.flipbookFrameSize, step: request.flipbookStep, fit: request.flipbookFit }
@@ -715,6 +759,7 @@ export class OpenEmber {
   }
 
   async generate(request: OpenEmberRequest, options: { signal?: AbortSignal } = {}): Promise<OpenEmberResult> {
+    validateRequest(request);
     const { version } = await this.executable();
     const entries = validateParams(request.params, await this.parameterTable());
     const canonical = canonicalRequest(request);
@@ -723,9 +768,23 @@ export class OpenEmber {
       .digest("hex");
     // Jobs run one at a time, so an identical request queued behind a running one finds its verified output and
     // reuses it. Each caller keeps its own signal: cancelling one never cancels another.
-    const job = this.queue.then(() => this.generateOnce(request, entries, canonical, key, version, options.signal));
+    const signal = options.signal;
+    let started = false;
+    const job = this.queue.then(() => {
+      started = true;
+      return this.generateOnce(request, entries, canonical, key, version, signal);
+    });
     this.queue = job.catch(() => undefined);
-    return await job;
+    if (!signal) return await job;
+    // A caller still waiting in the queue is released at once; a running job stops its child and cleans up first.
+    return await new Promise<OpenEmberResult>((resolvePromise, reject) => {
+      const onAbort = () => {
+        if (!started) reject(new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller."));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      if (signal.aborted) onAbort();
+      job.then(resolvePromise, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    });
   }
 
   private async generateOnce(
@@ -741,7 +800,7 @@ export class OpenEmber {
     const root = await realpath(this.outputRoot);
     await pruneStaleScratch(root);
     const final = join(root, `${request.preset}-${key.slice(0, 24)}`);
-    const reused = await this.reuse(root, final, key, { replaceFallback: true });
+    const reused = await this.reuse(root, final, key, { skipFallback: true });
     if (reused) return reused;
 
     const work = join(root, `.tmp-${randomUUID()}`);
@@ -809,7 +868,9 @@ export class OpenEmber {
         const rawPath = await record("flipbook-atlas", join("flipbook", "flipbook.png"), "png");
         const rawSidecar = await record("flipbook-sidecar", join("flipbook", "flipbook.json"), "json");
         await record("flipbook-manifest", join("flipbook", "manifest.json"), "json");
+        const dt = typeof scene.sim?.dt === "number" ? scene.sim.dt : 1 / 60;
         const common = {
+          secondsPerFrame: dt * request.flipbookStep,
           range: [start, end] as const,
           step: request.flipbookStep,
           fitted: request.flipbookFit,
@@ -831,7 +892,7 @@ export class OpenEmber {
           const rawSha = files.find((file) => file.role === "flipbook-atlas")!.sha256;
           await writeFile(
             join(work, "sprite.json"),
-            `${JSON.stringify({ atlas: "sprite.png", columns: sprite.columns, rows: sprite.rows, frames: sprite.frames, frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize, range: [start, end], step: request.flipbookStep, crop: sprite.crop, alphaThreshold: ALPHA_THRESHOLD, sourceAtlas: "flipbook/flipbook.png", sourceSha256: rawSha }, null, 2)}\n`,
+            `${JSON.stringify({ atlas: "sprite.png", columns: sprite.columns, rows: sprite.rows, frames: sprite.frames, frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize, range: [start, end], step: request.flipbookStep, secondsPerFrame: dt * request.flipbookStep, crop: sprite.crop, alphaThreshold: ALPHA_THRESHOLD, sourceAtlas: "flipbook/flipbook.png", sourceSha256: rawSha }, null, 2)}\n`,
             { flag: "wx" },
           );
           flipbook = {
@@ -842,7 +903,7 @@ export class OpenEmber {
             frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize,
             width: sprite.columns * request.flipbookFrameSize, height: sprite.rows * request.flipbookFrameSize,
             crop: sprite.crop,
-            source: `derived by this MCP from the upstream atlas: every ${request.flipbookStep === 1 ? "" : `${request.flipbookStep}th `}frame${request.flipbookFit ? ", cropped to the union alpha bounds and resized" : ""}`,
+            source: `derived by this MCP from the upstream atlas: ${request.flipbookStep === 1 ? "every frame" : `one frame every ${request.flipbookStep} steps`}${request.flipbookFit ? ", cropped to the union alpha bounds and resized" : ""}`,
           };
           if (sprite.crop === null && request.flipbookFit) warnings.push("The flipbook has no visible density, so nothing was cropped.");
         }
@@ -924,9 +985,22 @@ export class OpenEmber {
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EISDIR") throw error;
-        const winner = await this.reuse(root, final, key);
+        const winner = await this.reuse(root, final, key, { skipFallback: true });
         if (winner) return winner;
-        throw new OpenEmberError("OPENEMBER_CACHE_CORRUPT", `${final} already exists and does not verify.`);
+        // The occupant is a verified CPU-fallback result for this key: swap it for the new one.
+        const aside = join(root, `.tmp-${randomUUID()}`);
+        await rename(final, aside).catch((swap: NodeJS.ErrnoException) => {
+          if (swap.code !== "ENOENT") throw swap;
+        });
+        try {
+          await rename(work, final);
+        } catch (publish) {
+          const again = await this.reuse(root, final, key);
+          if (again) return again;
+          throw publish;
+        } finally {
+          await rm(aside, { recursive: true, force: true });
+        }
       }
       return result;
     } finally {
@@ -935,7 +1009,7 @@ export class OpenEmber {
   }
 
   /** Returns a previous output only when its directory, provenance and every file hash verify. */
-  private async reuse(root: string, final: string, key: string, options: { replaceFallback?: boolean } = {}): Promise<OpenEmberResult | undefined> {
+  private async reuse(root: string, final: string, key: string, options: { skipFallback?: boolean } = {}): Promise<OpenEmberResult | undefined> {
     const info = await lstat(final).catch(() => undefined);
     if (!info) return undefined;
     const corrupt = (reason: string) =>
@@ -949,7 +1023,12 @@ export class OpenEmber {
     } catch {
       throw corrupt("has no readable openember-provenance.json");
     }
-    if (provenance.key !== key || !provenance.result || provenance.result.directory !== final || !Array.isArray(provenance.result.files)) {
+    const files = provenance?.result?.files;
+    if (
+      typeof provenance !== "object" || provenance === null || provenance.key !== key || typeof provenance.result !== "object" ||
+      provenance.result === null || provenance.result.directory !== final || !Array.isArray(files) ||
+      !files.every((file) => typeof file === "object" && file !== null && typeof file.path === "string" && typeof file.sha256 === "string")
+    ) {
       throw corrupt("belongs to another request or has a malformed openember-provenance.json");
     }
     for (const file of provenance.result.files) {
@@ -960,13 +1039,9 @@ export class OpenEmber {
       const actual = await sha256File(file.path);
       if (actual.sha256 !== file.sha256 || actual.bytes !== file.bytes) throw corrupt(`has a ${file.role} file whose SHA-256 changed`);
     }
-    // An auto request that fell back to the CPU is not what a later GPU run would make: move it aside and regenerate.
-    if (options.replaceFallback && provenance.result.backend?.requested === "auto" && provenance.result.backend.fallback) {
-      const aside = join(root, `.tmp-${randomUUID()}`);
-      await rename(final, aside);
-      await rm(aside, { recursive: true, force: true });
-      return undefined;
-    }
+    // An auto request that fell back to the CPU is not what a later GPU run would make: regenerate it. The old
+    // directory is swapped out only when the new one is complete, so a failed or cancelled run keeps it.
+    if (options.skipFallback && provenance.result.backend?.requested === "auto" && provenance.result.backend.fallback) return undefined;
     return { ...provenance.result, alreadyExisted: true };
   }
 }

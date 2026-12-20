@@ -169,6 +169,9 @@ describe("OpenEmber generation", () => {
     expect(sha256(await readFile(raw.path))).toBe(raw.sha256);
     const sidecar = JSON.parse(await readFile(flipbook.sidecarPath, "utf8"));
     expect(sidecar).toMatchObject({ frames: 16, step: 4, sourceSha256: raw.sha256, crop: flipbook.crop });
+    expect(flipbook.secondsPerFrame).toBeCloseTo(4 / 60, 5);
+    expect(sidecar.secondsPerFrame).toBeCloseTo(4 / 60, 5);
+    expect(flipbook.source).toMatch(/one frame every 4 steps/);
     // The subject fills far more of each fitted frame, and frame order survives the stride.
     expect(await tileFill(flipbook.path, 0, 64)).toBeGreaterThan(4 * (await tileFill(raw.path, 0, 256)));
     expect(await tileFill(flipbook.path, 15, 64)).toBeGreaterThan(await tileFill(flipbook.path, 0, 64));
@@ -248,6 +251,55 @@ describe("OpenEmber generation", () => {
     expect(again).toMatchObject({ alreadyExisted: false, directory: first.directory });
     expect((await calls(fake)).length).toBeGreaterThan(before);
     expect(JSON.parse(await readFile(provenancePath, "utf8")).result.backend.fallback).toBe(false);
+  });
+
+  it("keeps the previous CPU-fallback result when its regeneration is cancelled", async () => {
+    const { engine, fake } = await setup();
+    const first = await engine.generate({ ...candle, outputs: ["still"] });
+    const provenance = JSON.parse(await readFile(first.provenancePath, "utf8"));
+    provenance.result.backend.fallback = true;
+    await writeFile(first.provenancePath, JSON.stringify(provenance));
+    await configureFakeOpenEmber(fake.path, { sleepMs: 3_000 });
+    const controller = new AbortController();
+    const pending = engine.generate({ ...candle, outputs: ["still"] }, { signal: controller.signal });
+    setTimeout(() => controller.abort(), 300);
+    await expect(pending).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    expect(sha256(await readFile(first.still!.path))).toBe(first.still && first.files.find((file) => file.role === "still")!.sha256);
+  });
+
+  it("refuses a null provenance file as a corrupt cache", async () => {
+    const { engine } = await setup();
+    const first = await engine.generate({ ...candle, outputs: ["still"] });
+    await writeFile(first.provenancePath, "null");
+    await expect(engine.generate({ ...candle, outputs: ["still"] })).rejects.toMatchObject({ code: "OPENEMBER_CACHE_CORRUPT" });
+  });
+
+  it("validates its own request fields before running anything", async () => {
+    const { engine, fake } = await setup();
+    for (const bad of [
+      { flipbookStep: 0 },
+      { flipbookFrameSize: 1e9 },
+      { resolution: Number.NaN },
+      { preset: "../../etc" },
+      { stillFrame: 241 },
+      { outputs: [] },
+      { frames: { start: 1, end: 240 }, flipbookStep: 1, outputs: ["flipbook"] },
+    ]) {
+      await expect(engine.generate({ ...candle, ...bad } as never), JSON.stringify(bad)).rejects.toMatchObject({ code: "OPENEMBER_INVALID_PARAMETER" });
+    }
+    expect((await calls(fake)).length).toBe(0);
+  });
+
+  it("releases a cancelled caller that is still waiting in the queue", async () => {
+    const { engine } = await setup({ sleepMs: 2_000 });
+    const running = engine.generate({ ...candle, outputs: ["still"] });
+    const controller = new AbortController();
+    const queued = engine.generate({ ...candle, preset: "plume", outputs: ["still"] }, { signal: controller.signal });
+    const started = Date.now();
+    setTimeout(() => controller.abort(), 100);
+    await expect(queued).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    expect(Date.now() - started).toBeLessThan(1_500);
+    await running;
   });
 
   it("offers only the parameters the pinned set command accepts", async () => {
