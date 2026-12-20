@@ -32,6 +32,15 @@ Modified for `threenative-asset-mcp`, as required by Apache-2.0 section 4(b):
 Every file under `src/texture-projection/app/` carries this provenance in this notice; files that
 were kept close to upstream still read like upstream code.
 
+## OpenEmber
+
+`src/openember/` drives **OpenEmber** (https://github.com/opencodepers/openember, commit
+`a9a8de0ae13ac21dcfce3d998b8cc9913f0641f2`, version 0.25.0) as an external `openember-cli` process. No OpenEmber
+source is copied into this package; the server can build the CLI on the user's machine from the pinned source
+archive. The preset names and the parameter contract follow that revision. License: MIT, Copyright (c) 2026 The
+OpenEmber authors. The full MIT text is embedded in `src/openember/openember.ts` and written into every
+`openember-provenance.json`, so it travels with the preset-derived scene files the tool generates.
+
 ## npm dependencies
 
 Everything else in this package comes from npm under each dependency's own license (`three`,

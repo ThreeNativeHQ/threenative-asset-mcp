@@ -1,0 +1,819 @@
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { access, lstat, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import { autoInstallEnabled, toolchainCacheDir } from "../unreal/provision.js";
+import { publishExecutable, runCandidate } from "../unreal/executable-publish.js";
+import { childEnvironment } from "../unreal/toolchain.js";
+
+/**
+ * OpenEmber (https://github.com/opencodepers/openember, MIT) authors smoke and fire volumes. This module drives its
+ * headless `openember-cli` as an external process with explicit argv. It never copies the solver, the renderer or the
+ * desktop UI into this package, and never runs OpenEmber's own MCP server. Every caller value reaches the CLI only
+ * after validation; no caller path reaches it at all, because the CLI runs inside a private work directory with fixed
+ * relative file names.
+ */
+export const OPENEMBER_SOURCE = Object.freeze({
+  repository: "https://github.com/opencodepers/openember",
+  commit: "a9a8de0ae13ac21dcfce3d998b8cc9913f0641f2",
+  version: "0.25.0",
+  archiveUrl: "https://codeload.github.com/opencodepers/openember/tar.gz/a9a8de0ae13ac21dcfce3d998b8cc9913f0641f2",
+  archiveSha256: "54c37271c37c877b8e6a0bb4b83d35aa223a128d92f99fe755fa7a0fa2b5100b",
+  archiveMaxBytes: 128 * 1024 * 1024,
+  minimumRust: [1, 95] as const,
+});
+
+/** The scene presets embedded in the pinned CLI (`openember_io::PRESET_NAMES`). */
+export const OPENEMBER_PRESETS = ["plume", "explosion", "candle", "chimney"] as const;
+export type OpenEmberPreset = (typeof OPENEMBER_PRESETS)[number];
+export const OPENEMBER_OUTPUTS = ["flipbook", "still", "vdb"] as const;
+export type OpenEmberOutput = (typeof OPENEMBER_OUTPUTS)[number];
+
+/** Upstream LICENSE at the pinned commit, carried with every output and preset-derived scene file. */
+export const OPENEMBER_LICENSE_TEXT = `MIT License
+
+Copyright (c) 2026 The OpenEmber authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`;
+
+const LICENSE = Object.freeze({
+  spdx: "MIT",
+  summary:
+    "Generated locally by MIT-licensed OpenEmber. The scene JSON derives from an MIT preset: keep the OpenEmber notice (in openember-provenance.json) with redistributed scene files. Rendered images and volumes are your own output.",
+  url: `${OPENEMBER_SOURCE.repository}/blob/${OPENEMBER_SOURCE.commit}/LICENSE`,
+});
+
+/** Bumped whenever the files, argv or labels a request produces change, so old outputs stop matching. */
+const OUTPUT_CONTRACT = 1;
+
+/** Cost ceilings this MCP adds on top of the CLI's own validation. The CLI accepts any u32 for these. */
+const PARAMETER_LIMITS: Record<string, { min: number; max: number }> = {
+  dt: { min: 0.001, max: 0.1 },
+  substeps: { min: 1, max: 16 },
+  pressure_iterations: { min: 1, max: 200 },
+  burner_holes: { min: 1, max: 12 },
+};
+const FLOAT_LIMIT = 1_000;
+const U32_MAX = 4_294_967_295;
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+export type OpenEmberErrorCode =
+  | "OPENEMBER_CLI_NOT_FOUND"
+  | "OPENEMBER_CLI_UNUSABLE"
+  | "OPENEMBER_BUILD_FAILED"
+  | "OPENEMBER_INVALID_PARAMETER"
+  | "OPENEMBER_CLI_FAILED"
+  | "OPENEMBER_TIMEOUT"
+  | "OPENEMBER_CANCELLED"
+  | "OPENEMBER_OUTPUT_INVALID"
+  | "OPENEMBER_CACHE_CORRUPT";
+
+export class OpenEmberError extends Error {
+  constructor(
+    readonly code: OpenEmberErrorCode,
+    message: string,
+    readonly retryable = false,
+  ) {
+    super(message);
+    this.name = "OpenEmberError";
+  }
+}
+
+export type ParamValue = number | boolean | readonly [number, number, number];
+
+export interface OpenEmberRequest {
+  readonly preset: OpenEmberPreset;
+  readonly params: Readonly<Record<string, ParamValue>>;
+  readonly outputs: readonly OpenEmberOutput[];
+  readonly frames: { readonly start: number; readonly end: number };
+  readonly resolution: number;
+  readonly flipbookFrameSize: number;
+  readonly stillSize: { readonly width: number; readonly height: number };
+  readonly backend: "auto" | "cpu";
+}
+
+export interface OpenEmberOptions {
+  readonly environment?: NodeJS.ProcessEnv;
+  /** Defaults to OPENEMBER_OUTPUT_DIR, else ~/Downloads/threenative-asset-mcp/openember. */
+  readonly outputRoot?: string;
+  /** Per CLI command. */
+  readonly timeoutMs?: number;
+  readonly log?: (message: string) => void;
+}
+
+interface CliReport {
+  readonly ok?: boolean;
+  readonly backend?: string;
+  readonly fallback?: boolean;
+  readonly note?: string | null;
+  readonly res?: number;
+  readonly device?: string;
+  readonly renderer?: string;
+  readonly render_note?: string | null;
+  readonly columns?: number;
+  readonly rows?: number;
+  readonly frames?: number;
+  readonly error?: { code?: string; message?: string };
+  readonly [key: string]: unknown;
+}
+
+export interface GeneratedFile {
+  readonly role: "scene" | "flipbook-atlas" | "flipbook-sidecar" | "flipbook-manifest" | "still" | "vdb";
+  readonly path: string;
+  readonly bytes: number;
+  readonly sha256: string;
+  readonly format: "json" | "png" | "vdb";
+}
+
+export interface OpenEmberResult {
+  readonly preset: OpenEmberPreset;
+  readonly directory: string;
+  readonly scenePath: string;
+  readonly provenancePath: string;
+  readonly alreadyExisted: boolean;
+  readonly appliedParams: Record<string, ParamValue>;
+  readonly files: readonly GeneratedFile[];
+  readonly flipbook?: {
+    readonly path: string;
+    readonly sidecarPath: string;
+    readonly columns: number;
+    readonly rows: number;
+    readonly frames: number;
+    readonly frameWidth: number;
+    readonly frameHeight: number;
+    readonly width: number;
+    readonly height: number;
+    readonly range: readonly [number, number];
+    readonly projection: string;
+    readonly colour: string;
+  };
+  readonly still?: {
+    readonly path: string;
+    readonly width: number;
+    readonly height: number;
+    readonly frame: number;
+    readonly renderer: string;
+    readonly background: string;
+    readonly renderNote: string | null;
+  };
+  readonly vdb?: { readonly path: string; readonly grids: readonly string[]; readonly frame: number };
+  readonly backend: {
+    readonly requested: "auto" | "cpu";
+    readonly solver: string;
+    readonly fallback: boolean;
+    readonly device: string | null;
+    readonly requestedResolution: number;
+    readonly actualResolution: number;
+    readonly notes: readonly string[];
+  };
+  readonly warnings: readonly string[];
+  readonly license: typeof LICENSE;
+  readonly source: { readonly repository: string; readonly commit: string; readonly cliVersion: string };
+}
+
+export interface OpenEmberPresetListing {
+  readonly presets: ReadonlyArray<{ name: string; sim: Record<string, unknown>; render: Record<string, unknown> }>;
+  readonly parameters: ReadonlyArray<{ name: string; type: string; default: string; help: string; min?: number; max?: number }>;
+  readonly outputs: readonly OpenEmberOutput[];
+  readonly backend: {
+    readonly solver: string;
+    readonly gpuAvailable: boolean;
+    readonly device: string | null;
+    readonly cpuFallbackResolution: number;
+    readonly note: string | null;
+  };
+  readonly toolchain: { readonly path: string; readonly version: string; readonly commit: string };
+  readonly license: typeof LICENSE;
+  readonly limitations: readonly string[];
+}
+
+const LIMITATIONS = [
+  "export flipbook is OpenEmber's front-view density projection: white RGB with alpha from density, consecutive 60 fps frames of the whole grid (the CLI has no frame step or subject fit, so the subject can be small and 64 frames cover about one second). It suits smoke sprites; fire colour is not in the atlas, so tint it in the consumer or use the still or the VDB temperature grid. Pick a later frames window to see later motion.",
+  "A GPU still is a raymarched render on OpenEmber's studio stage (sky, floor and contact shadow), not a transparent sprite. Without a GPU, or with backend cpu, the still is the front-view density projection over a dark background.",
+  "The CPU solver caps the grid at 32^3; the result reports the resolution actually used.",
+  "The VDB holds float density and temperature grids for Blender or Houdini. ThreeNative has no VDB runtime consumer.",
+  "Versioned .ember node projects, GIF/MP4/EXR export and the desktop app are not exposed.",
+];
+
+function outputRootFrom(options: OpenEmberOptions, environment: NodeJS.ProcessEnv): string {
+  return resolve(
+    options.outputRoot ??
+      (environment.OPENEMBER_OUTPUT_DIR?.trim() || join(homedir(), "Downloads", "threenative-asset-mcp", "openember")),
+  );
+}
+
+async function isExecutableFile(candidate: string): Promise<boolean> {
+  try {
+    if (!(await stat(candidate)).isFile()) return false;
+    if (process.platform !== "win32") await access(candidate, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+interface RunResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** execFile with an argv array (never a shell), a hard timeout, an output cap and caller cancellation. */
+function run(
+  executable: string,
+  args: readonly string[],
+  options: { cwd?: string; timeoutMs: number; environment: NodeJS.ProcessEnv; signal?: AbortSignal; maxOutputBytes?: number },
+): Promise<RunResult> {
+  return new Promise((resolvePromise, reject) => {
+    execFile(
+      executable,
+      [...args],
+      {
+        ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+        timeout: options.timeoutMs,
+        killSignal: "SIGKILL",
+        maxBuffer: options.maxOutputBytes ?? 4 * 1024 * 1024,
+        windowsHide: true,
+        shell: false,
+        env: options.environment,
+        encoding: "utf8",
+        ...(options.signal ? { signal: options.signal } : {}),
+      },
+      (error, stdout, stderr) => {
+        if (!error) return resolvePromise({ code: 0, stdout, stderr });
+        const failure = error as NodeJS.ErrnoException & { killed?: boolean; code?: unknown };
+        if (failure.name === "AbortError" || options.signal?.aborted) {
+          return reject(new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller."));
+        }
+        if (failure.killed) {
+          return reject(
+            new OpenEmberError("OPENEMBER_TIMEOUT", `openember-cli exceeded its ${options.timeoutMs} ms budget and was stopped.`, true),
+          );
+        }
+        if (failure.code === "ENOENT" || failure.code === "EACCES") {
+          return reject(new OpenEmberError("OPENEMBER_CLI_UNUSABLE", `"${executable}" could not be started (${failure.code}).`));
+        }
+        if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+          return reject(new OpenEmberError("OPENEMBER_CLI_FAILED", "openember-cli produced too much output."));
+        }
+        resolvePromise({ code: typeof failure.code === "number" ? failure.code : 1, stdout, stderr });
+      },
+    );
+  });
+}
+
+const VERSION_LINE = `openember-cli ${OPENEMBER_SOURCE.version}`;
+
+async function cliVersion(path: string): Promise<string | undefined> {
+  const output = await runCandidate(path, ["--version"]);
+  const line = output?.split("\n").map((entry) => entry.trim()).find(Boolean);
+  return line === VERSION_LINE ? line : undefined;
+}
+
+function rustEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const forwarded = childEnvironment(environment);
+  for (const key of ["CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"]) {
+    const value = environment[key];
+    if (value !== undefined) forwarded[key] = value;
+  }
+  return forwarded;
+}
+
+const PREREQUISITE =
+  `Set THREENATIVE_OPENEMBER_CLI_PATH to an openember-cli ${OPENEMBER_SOURCE.version} built from ${OPENEMBER_SOURCE.repository} at ${OPENEMBER_SOURCE.commit}, ` +
+  `or install a user-level Rust toolchain ${OPENEMBER_SOURCE.minimumRust.join(".")}+ (rustup, no root) so the MCP can build the pinned CLI into its toolchain cache on first use.`;
+
+let provisioning: Promise<string> | undefined;
+
+/** Builds the pinned CLI from the hash-pinned source archive with the host's cargo. Nothing is installed globally. */
+async function provision(environment: NodeJS.ProcessEnv, log: (message: string) => void): Promise<string> {
+  const cache = join(toolchainCacheDir(environment), `openember-${OPENEMBER_SOURCE.commit.slice(0, 12)}`);
+  const executable = join(cache, "bin", process.platform === "win32" ? "openember-cli.exe" : "openember-cli");
+  const rust = rustEnvironment(environment);
+  const rustc = await run("rustc", ["--version"], { timeoutMs: 30_000, environment: rust }).catch(() => undefined);
+  const match = /rustc (\d+)\.(\d+)/.exec(rustc?.stdout ?? "");
+  const [major, minor] = OPENEMBER_SOURCE.minimumRust;
+  if (!match || Number(match[1]) < major || (Number(match[1]) === major && Number(match[2]) < minor)) {
+    throw new OpenEmberError(
+      "OPENEMBER_CLI_NOT_FOUND",
+      `openember-cli is not installed and Rust ${major}.${minor}+ was not found to build it${match ? ` (found ${match[0]})` : ""}. ${PREREQUISITE}`,
+    );
+  }
+  const work = join(cache, `build-${process.pid}-${randomUUID()}`);
+  await mkdir(work, { recursive: true });
+  try {
+    log(`Downloading OpenEmber ${OPENEMBER_SOURCE.version} source (${OPENEMBER_SOURCE.commit.slice(0, 12)})…`);
+    const response = await fetch(OPENEMBER_SOURCE.archiveUrl, { headers: { "user-agent": "threenative-asset-mcp" } });
+    if (!response.ok) {
+      throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `Downloading the OpenEmber source failed with HTTP ${response.status}.`, true);
+    }
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > OPENEMBER_SOURCE.archiveMaxBytes) throw new OpenEmberError("OPENEMBER_BUILD_FAILED", "The OpenEmber source archive is larger than expected.");
+    const archive = Buffer.from(await response.arrayBuffer());
+    const digest = createHash("sha256").update(archive).digest("hex");
+    if (archive.length > OPENEMBER_SOURCE.archiveMaxBytes || digest !== OPENEMBER_SOURCE.archiveSha256) {
+      throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `The OpenEmber source archive does not match its pinned SHA-256 (got ${digest}).`);
+    }
+    const archivePath = join(work, "source.tar.gz");
+    await writeFile(archivePath, archive);
+    const untar = await run("tar", ["xzf", archivePath, "-C", work], { timeoutMs: 300_000, environment: childEnvironment(environment) });
+    if (untar.code !== 0) throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `Extracting the OpenEmber source failed (tar exit ${untar.code}).`);
+    const source = join(work, `openember-${OPENEMBER_SOURCE.commit}`);
+    log("Building openember-cli with cargo (one time, a few minutes)…");
+    const build = await run(
+      "cargo",
+      ["build", "--release", "--locked", "-p", "openember-cli", "--manifest-path", join(source, "Cargo.toml")],
+      { cwd: source, timeoutMs: 1_800_000, maxOutputBytes: 64 * 1024 * 1024, environment: { ...rust, CARGO_TARGET_DIR: join(work, "target") } },
+    );
+    const built = join(work, "target", "release", process.platform === "win32" ? "openember-cli.exe" : "openember-cli");
+    if (build.code !== 0 || !(await isExecutableFile(built))) {
+      throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `cargo build of openember-cli failed: ${build.stderr.trim().split("\n").slice(-3).join(" | ")}`);
+    }
+    await publishExecutable(built, executable, async (candidate) => (await cliVersion(candidate)) !== undefined);
+    log(`Installed openember-cli at ${executable}`);
+    return executable;
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+/** The pinned CLI: the explicit override, the toolchain cache, or a one-time build when auto-install is allowed. */
+export async function ensureOpenEmberCli(
+  environment: NodeJS.ProcessEnv = process.env,
+  log: (message: string) => void = () => {},
+): Promise<{ path: string; version: string }> {
+  const override = environment.THREENATIVE_OPENEMBER_CLI_PATH?.trim();
+  if (override) {
+    if (!isAbsolute(override)) {
+      throw new OpenEmberError("OPENEMBER_CLI_UNUSABLE", "THREENATIVE_OPENEMBER_CLI_PATH must be an absolute path to openember-cli.");
+    }
+    if (!(await isExecutableFile(override))) {
+      throw new OpenEmberError("OPENEMBER_CLI_NOT_FOUND", `THREENATIVE_OPENEMBER_CLI_PATH points at "${override}", which is not an executable file.`);
+    }
+    const version = await cliVersion(override);
+    if (!version) throw new OpenEmberError("OPENEMBER_CLI_UNUSABLE", `"${override}" does not report ${VERSION_LINE}.`);
+    return { path: override, version };
+  }
+  const cached = join(
+    toolchainCacheDir(environment),
+    `openember-${OPENEMBER_SOURCE.commit.slice(0, 12)}`,
+    "bin",
+    process.platform === "win32" ? "openember-cli.exe" : "openember-cli",
+  );
+  if (await isExecutableFile(cached)) {
+    const version = await cliVersion(cached);
+    if (version) return { path: cached, version };
+  }
+  if (!autoInstallEnabled(environment)) {
+    throw new OpenEmberError("OPENEMBER_CLI_NOT_FOUND", `openember-cli was not found and THREENATIVE_TOOLCHAIN_AUTOINSTALL is off. ${PREREQUISITE}`);
+  }
+  provisioning ??= provision(environment, log).finally(() => {
+    provisioning = undefined;
+  });
+  const path = await provisioning;
+  return { path, version: VERSION_LINE };
+}
+
+function parseReport(result: RunResult, label: string): CliReport {
+  const line = result.stdout.trim().split("\n").reverse().find((entry) => entry.startsWith("{"));
+  let report: CliReport | undefined;
+  try {
+    report = line ? (JSON.parse(line) as CliReport) : undefined;
+  } catch {
+    report = undefined;
+  }
+  if (!report || report.ok !== true || result.code !== 0) {
+    const code = report?.error?.code ?? `exit ${result.code}`;
+    const message = (report?.error?.message ?? result.stderr.trim()).slice(0, 500);
+    throw new OpenEmberError("OPENEMBER_CLI_FAILED", `openember-cli ${label} failed (${code}): ${message}`);
+  }
+  return report;
+}
+
+function formatValue(value: ParamValue): string {
+  return Array.isArray(value) ? value.map(String).join(",") : String(value);
+}
+
+function sameValue(a: unknown, b: ParamValue): boolean {
+  if (Array.isArray(b)) return Array.isArray(a) && a.length === b.length && b.every((entry, index) => Math.abs(Number(a[index]) - entry) <= 1e-6 * Math.max(1, Math.abs(entry)));
+  if (typeof b === "number") return typeof a === "number" && Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+  return a === b;
+}
+
+function validateParams(
+  params: Readonly<Record<string, ParamValue>>,
+  table: ReadonlyArray<{ name: string; type: string }>,
+): Array<[string, ParamValue]> {
+  const entries = Object.entries(params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  for (const [name, value] of entries) {
+    const field = table.find((entry) => entry.name === name);
+    const invalid = (reason: string) => new OpenEmberError("OPENEMBER_INVALID_PARAMETER", `Parameter ${JSON.stringify(name).slice(0, 80)} ${reason}.`);
+    if (!/^[a-z_]{1,40}$/.test(name) || !field) throw invalid("is not an OpenEmber scene field; call openember_list_presets");
+    const limit = PARAMETER_LIMITS[name];
+    const number = (entry: unknown, integer: boolean) => {
+      if (typeof entry !== "number" || !Number.isFinite(entry)) throw invalid("needs a finite number");
+      if (integer && (!Number.isInteger(entry) || entry < 0 || entry > U32_MAX)) throw invalid("needs a whole number from 0 to 4294967295");
+      if (!integer && Math.abs(entry) > FLOAT_LIMIT) throw invalid(`must be within ±${FLOAT_LIMIT}`);
+      if (limit && (entry < limit.min || entry > limit.max)) throw invalid(`must be from ${limit.min} to ${limit.max}`);
+    };
+    const type = field.type.replace(/^render\s+/, "");
+    if (type === "bool") {
+      if (typeof value !== "boolean") throw invalid("needs true or false");
+    } else if (type === "[f32; 3]") {
+      if (!Array.isArray(value) || value.length !== 3) throw invalid("needs three numbers [x, y, z]");
+      for (const entry of value) number(entry, false);
+    } else if (type === "f32" || type === "u32") {
+      number(value, type === "u32");
+    } else {
+      throw invalid(`has type ${field.type}, which this MCP does not set`);
+    }
+  }
+  return entries;
+}
+
+async function sha256File(path: string): Promise<{ sha256: string; bytes: number }> {
+  const bytes = await readFile(path);
+  return { sha256: createHash("sha256").update(bytes).digest("hex"), bytes: bytes.length };
+}
+
+async function readPngSize(path: string): Promise<{ width: number; height: number }> {
+  const handle = await open(path, "r");
+  try {
+    const header = Buffer.alloc(24);
+    await handle.read(header, 0, 24, 0);
+    if (!header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) || header.toString("latin1", 12, 16) !== "IHDR") {
+      throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", `openember-cli wrote ${path.split(sep).pop()}, which is not a PNG.`);
+    }
+    return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
+  } finally {
+    await handle.close();
+  }
+}
+
+async function assertVdb(path: string): Promise<void> {
+  const handle = await open(path, "r");
+  try {
+    const magic = Buffer.alloc(4);
+    await handle.read(magic, 0, 4, 0);
+    // OpenVDB files start with the int32 magic 0x56444220 ("VDB "), little-endian on disk.
+    if (magic.readUInt32LE(0) !== 0x56444220) throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", "openember-cli wrote volume.vdb, which is not an OpenVDB file.");
+  } finally {
+    await handle.close();
+  }
+}
+
+function canonicalRequest(request: OpenEmberRequest) {
+  return {
+    preset: request.preset,
+    params: Object.fromEntries(Object.entries(request.params).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    outputs: [...new Set(request.outputs)].sort(),
+    frames: { start: request.frames.start, end: request.frames.end },
+    resolution: request.resolution,
+    flipbookFrameSize: request.outputs.includes("flipbook") ? request.flipbookFrameSize : null,
+    stillSize: request.outputs.includes("still") ? { width: request.stillSize.width, height: request.stillSize.height } : null,
+    backend: request.backend,
+  };
+}
+
+function inside(root: string, target: string): boolean {
+  const path = relative(root, target);
+  return path !== "" && !path.startsWith("..") && !isAbsolute(path);
+}
+
+export class OpenEmber {
+  private readonly environment: NodeJS.ProcessEnv;
+  private readonly outputRoot: string;
+  private readonly timeoutMs: number;
+  private readonly log: (message: string) => void;
+  private readonly inFlight = new Map<string, Promise<OpenEmberResult>>();
+  // ponytail: one OpenEmber job at a time per server (GPU and CPU solver both saturate the host); a pool if users need parallel bakes.
+  private queue: Promise<unknown> = Promise.resolve();
+  private parameters: Promise<OpenEmberPresetListing["parameters"]> | undefined;
+  private resolved: Promise<{ path: string; version: string }> | undefined;
+
+  constructor(options: OpenEmberOptions = {}) {
+    this.environment = options.environment ?? process.env;
+    this.outputRoot = outputRootFrom(options, this.environment);
+    this.timeoutMs = options.timeoutMs ?? 300_000;
+    this.log = options.log ?? (() => {});
+  }
+
+  /** Resolved once per server; a failure is not remembered, so installing the CLI later needs no restart. */
+  private executable(): Promise<{ path: string; version: string }> {
+    this.resolved ??= ensureOpenEmberCli(this.environment, this.log).catch((error: unknown) => {
+      this.resolved = undefined;
+      throw error;
+    });
+    return this.resolved;
+  }
+
+  private async cli(args: readonly string[], cwd: string, options: { cpu?: boolean; signal?: AbortSignal } = {}): Promise<CliReport> {
+    const { path } = await this.executable();
+    const environment = childEnvironment(this.environment);
+    if (options.cpu) environment.OPENEMBER_CPU = "1";
+    const result = await run(path, args, {
+      cwd,
+      timeoutMs: this.timeoutMs,
+      environment,
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    return parseReport(result, ["preset", "export", "render"].includes(args[0]!) ? `${args[0]} ${args[1]}` : args[0]!);
+  }
+
+  private async scratch<T>(work: (directory: string) => Promise<T>): Promise<T> {
+    await mkdir(this.outputRoot, { recursive: true });
+    const root = await realpath(this.outputRoot);
+    const directory = join(root, `.tmp-${randomUUID()}`);
+    await mkdir(directory);
+    try {
+      return await work(directory);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  private parameterTable(): Promise<OpenEmberPresetListing["parameters"]> {
+    this.parameters ??= this.scratch(async (directory) => {
+      const report = await this.cli(["params", "--json"], directory);
+      const fields = Array.isArray(report.fields) ? (report.fields as Array<Record<string, unknown>>) : [];
+      return fields.map((field) => ({
+        name: String(field.name),
+        type: String(field.type),
+        default: String(field.default),
+        help: String(field.help ?? ""),
+        ...(PARAMETER_LIMITS[String(field.name)] ?? {}),
+      }));
+    }).catch((error: unknown) => {
+      this.parameters = undefined;
+      throw error;
+    });
+    return this.parameters;
+  }
+
+  async listPresets(): Promise<OpenEmberPresetListing> {
+    const { path, version } = await this.executable();
+    const parameters = await this.parameterTable();
+    return await this.scratch(async (directory) => {
+      const doctor = await this.cli(["doctor", "--json"], directory);
+      const listed = await this.cli(["preset", "list", "--json"], directory);
+      const names = Array.isArray(listed.presets) ? listed.presets.map(String) : [];
+      if (names.join() !== OPENEMBER_PRESETS.join()) {
+        throw new OpenEmberError("OPENEMBER_CLI_UNUSABLE", `openember-cli lists presets ${names.join(", ")}, not the pinned ${OPENEMBER_PRESETS.join(", ")}.`);
+      }
+      const presets = [];
+      for (const name of OPENEMBER_PRESETS) {
+        await this.cli(["preset", "apply", name, "--out", `${name}.json`, "--json"], directory);
+        const scene = JSON.parse(await readFile(join(directory, `${name}.json`), "utf8")) as { sim?: Record<string, unknown>; render?: Record<string, unknown> };
+        presets.push({ name, sim: scene.sim ?? {}, render: scene.render ?? {} });
+      }
+      return {
+        presets,
+        parameters,
+        outputs: OPENEMBER_OUTPUTS,
+        backend: {
+          solver: String(doctor.solver ?? "unknown"),
+          gpuAvailable: doctor.gpu_available === true,
+          device: typeof doctor.device === "string" ? doctor.device : null,
+          cpuFallbackResolution: Number(doctor.cpu_fallback_res ?? 32),
+          note: typeof doctor.note === "string" ? doctor.note : null,
+        },
+        toolchain: { path, version, commit: OPENEMBER_SOURCE.commit },
+        license: LICENSE,
+        limitations: LIMITATIONS,
+      };
+    });
+  }
+
+  async generate(request: OpenEmberRequest, options: { signal?: AbortSignal } = {}): Promise<OpenEmberResult> {
+    const { version } = await this.executable();
+    const entries = validateParams(request.params, await this.parameterTable());
+    const canonical = canonicalRequest(request);
+    const key = createHash("sha256")
+      .update(JSON.stringify({ contract: OUTPUT_CONTRACT, commit: OPENEMBER_SOURCE.commit, cli: version, request: canonical }))
+      .digest("hex");
+    const existing = this.inFlight.get(key);
+    if (existing) return await existing;
+    const job = this.queue.then(() => this.generateOnce(request, entries, canonical, key, version, options.signal));
+    this.queue = job.catch(() => undefined);
+    this.inFlight.set(key, job);
+    try {
+      return await job;
+    } finally {
+      this.inFlight.delete(key);
+    }
+  }
+
+  private async generateOnce(
+    request: OpenEmberRequest,
+    entries: Array<[string, ParamValue]>,
+    canonical: ReturnType<typeof canonicalRequest>,
+    key: string,
+    version: string,
+    signal: AbortSignal | undefined,
+  ): Promise<OpenEmberResult> {
+    if (signal?.aborted) throw new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller.");
+    await mkdir(this.outputRoot, { recursive: true });
+    const root = await realpath(this.outputRoot);
+    const final = join(root, `${request.preset}-${key.slice(0, 24)}`);
+    const reused = await this.reuse(root, final, key);
+    if (reused) return reused;
+
+    const work = join(root, `.tmp-${randomUUID()}`);
+    await mkdir(work);
+    try {
+      const cpu = request.backend === "cpu";
+      const commands: string[][] = [];
+      const reports: Record<string, CliReport> = {};
+      const step = async (label: string, args: string[], simulation = false) => {
+        commands.push(args);
+        reports[label] = await this.cli(args, work, { cpu: cpu && simulation, ...(signal ? { signal } : {}) });
+        return reports[label]!;
+      };
+      await step("preset", ["preset", "apply", request.preset, "--out", "scene.json", "--json"]);
+      if (entries.length > 0) await step("set", ["set", "scene.json", ...entries.map(([name, value]) => `${name}=${formatValue(value)}`), "--json"]);
+
+      const scene = JSON.parse(await readFile(join(work, "scene.json"), "utf8")) as { preset?: unknown; sim?: Record<string, unknown>; render?: Record<string, unknown> };
+      if (scene.preset !== request.preset) throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", `scene.json names preset ${String(scene.preset)}, not ${request.preset}.`);
+      const parameters = await this.parameterTable();
+      const appliedParams: Record<string, ParamValue> = {};
+      for (const [name, value] of entries) {
+        const render = parameters.find((field) => field.name === name)?.type.startsWith("render") ?? false;
+        const stored = (render ? scene.render : scene.sim)?.[name];
+        if (!sameValue(stored, value)) {
+          throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", `openember-cli did not store ${name}=${formatValue(value)} (scene has ${JSON.stringify(stored)}).`);
+        }
+        appliedParams[name] = value;
+      }
+
+      const res = String(request.resolution);
+      const { start, end } = request.frames;
+      const files: GeneratedFile[] = [];
+      const record = async (role: GeneratedFile["role"], name: string, format: GeneratedFile["format"]) => {
+        const path = join(final, name);
+        files.push({ role, path, format, ...(await sha256File(join(work, name))) });
+        return path;
+      };
+      let flipbook: OpenEmberResult["flipbook"];
+      let still: OpenEmberResult["still"];
+      let vdb: OpenEmberResult["vdb"];
+      const simulationReports: CliReport[] = [];
+      if (request.outputs.includes("flipbook")) {
+        const size = String(request.flipbookFrameSize);
+        const report = await step("flipbook", ["export", "flipbook", "scene.json", "--range", `${start}-${end}`, "--out", "flipbook", "--size", size, "--res", res, "--json"], true);
+        simulationReports.push(report);
+        const atlas = await readPngSize(join(work, "flipbook", "flipbook.png"));
+        const sidecar = JSON.parse(await readFile(join(work, "flipbook", "flipbook.json"), "utf8")) as Record<string, unknown>;
+        const columns = Number(sidecar.columns);
+        const rows = Number(sidecar.rows);
+        const frames = Number(sidecar.count);
+        const frameWidth = Number(sidecar.frame_width);
+        const frameHeight = Number(sidecar.frame_height);
+        if (frames !== end - start + 1 || atlas.width !== columns * frameWidth || atlas.height !== rows * frameHeight || frameWidth !== request.flipbookFrameSize) {
+          throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", "The flipbook atlas does not match its sidecar grid.");
+        }
+        flipbook = {
+          path: await record("flipbook-atlas", join("flipbook", "flipbook.png"), "png"),
+          sidecarPath: await record("flipbook-sidecar", join("flipbook", "flipbook.json"), "json"),
+          columns, rows, frames, frameWidth, frameHeight,
+          width: atlas.width,
+          height: atlas.height,
+          range: [start, end],
+          projection: "front view (x across, y up, maximum through z)",
+          colour: "white RGB with alpha from density; tint fire or smoke colour in the consumer",
+        };
+        await record("flipbook-manifest", join("flipbook", "manifest.json"), "json");
+      }
+      if (request.outputs.includes("still")) {
+        const { width, height } = request.stillSize;
+        const report = await step("still", ["render", "still", "scene.json", "--frame", String(end), "--out", "still.png", "--size", `${width}x${height}`, "--res", res, "--json"], true);
+        simulationReports.push(report);
+        const size = await readPngSize(join(work, "still.png"));
+        if (size.width !== width || size.height !== height) throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", "The still does not have the requested size.");
+        const renderer = String(report.renderer ?? "unknown");
+        still = {
+          path: await record("still", "still.png", "png"),
+          width, height,
+          frame: end,
+          renderer,
+          background: renderer === "gpu" ? "OpenEmber studio stage (sky, floor, contact shadow); not transparent" : "front-view density projection over a dark background; not transparent",
+          renderNote: typeof report.render_note === "string" ? report.render_note : null,
+        };
+      }
+      if (request.outputs.includes("vdb")) {
+        const report = await step("vdb", ["export", "vdb", "scene.json", "--out", "volume.vdb", "--frames", String(end), "--res", res, "--json"], true);
+        simulationReports.push(report);
+        await assertVdb(join(work, "volume.vdb"));
+        vdb = {
+          path: await record("vdb", "volume.vdb", "vdb"),
+          grids: Array.isArray(report.grids) ? report.grids.map(String) : [],
+          frame: end,
+        };
+      }
+      const scenePath = await record("scene", "scene.json", "json");
+      const total = files.reduce((sum, file) => sum + file.bytes, 0);
+      if (total > MAX_OUTPUT_BYTES) throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", `OpenEmber wrote ${total} bytes, above the ${MAX_OUTPUT_BYTES}-byte budget.`);
+
+      const solver = [...new Set(simulationReports.map((report) => String(report.backend ?? "unknown")))].join("+") || "none";
+      const actual = simulationReports.length ? Math.min(...simulationReports.map((report) => Number(report.res ?? request.resolution))) : request.resolution;
+      const notes = [...new Set(simulationReports.flatMap((report) => [report.note, report.render_note].filter((note): note is string => typeof note === "string")))];
+      const backend = {
+        requested: request.backend,
+        solver,
+        fallback: simulationReports.some((report) => report.fallback === true),
+        device: typeof simulationReports[0]?.device === "string" ? (simulationReports[0].device as string) : null,
+        requestedResolution: request.resolution,
+        actualResolution: actual,
+        notes,
+      };
+      const warnings: string[] = [];
+      if (actual < request.resolution) warnings.push(`The solver ran at ${actual}^3, not the requested ${request.resolution}^3 (CPU fallback cap).`);
+      if (flipbook) warnings.push(LIMITATIONS[0]!);
+      if (still) warnings.push(still.renderer === "gpu" ? LIMITATIONS[1]!.split(". ")[0]! + "." : "The still is a CPU front-view projection, not the GPU raymarched render.");
+      if (vdb) warnings.push(LIMITATIONS[3]!);
+
+      const provenancePath = join(final, "openember-provenance.json");
+      const result: OpenEmberResult = {
+        preset: request.preset,
+        directory: final,
+        scenePath,
+        provenancePath,
+        alreadyExisted: false,
+        appliedParams,
+        files,
+        ...(flipbook ? { flipbook } : {}),
+        ...(still ? { still } : {}),
+        ...(vdb ? { vdb } : {}),
+        backend,
+        warnings,
+        license: LICENSE,
+        source: { repository: OPENEMBER_SOURCE.repository, commit: OPENEMBER_SOURCE.commit, cliVersion: version },
+      };
+      await writeFile(
+        join(work, "openember-provenance.json"),
+        `${JSON.stringify({ key, contract: OUTPUT_CONTRACT, request: canonical, commands, reports, result, generatedAt: new Date().toISOString(), source: result.source, license: { ...LICENSE, text: OPENEMBER_LICENSE_TEXT } }, null, 2)}\n`,
+        { flag: "wx" },
+      );
+      if (signal?.aborted) throw new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller.");
+      try {
+        // Same filesystem, so the directory appears whole or not at all; an existing target is never overwritten.
+        await rename(work, final);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "EEXIST" && code !== "ENOTEMPTY" && code !== "EISDIR") throw error;
+        const winner = await this.reuse(root, final, key);
+        if (winner) return winner;
+        throw new OpenEmberError("OPENEMBER_CACHE_CORRUPT", `${final} already exists and does not verify.`);
+      }
+      return result;
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+
+  /** Returns a previous output only when its directory, provenance and every file hash verify. */
+  private async reuse(root: string, final: string, key: string): Promise<OpenEmberResult | undefined> {
+    const info = await lstat(final).catch(() => undefined);
+    if (!info) return undefined;
+    const corrupt = (reason: string) =>
+      new OpenEmberError("OPENEMBER_CACHE_CORRUPT", `${final} exists but ${reason}. Delete it to generate again.`);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw corrupt("is not a plain directory");
+    let provenance: { key?: string; result?: OpenEmberResult };
+    try {
+      const path = join(final, "openember-provenance.json");
+      if (!(await lstat(path)).isFile()) throw new Error("not a file");
+      provenance = JSON.parse(await readFile(path, "utf8")) as typeof provenance;
+    } catch {
+      throw corrupt("has no readable openember-provenance.json");
+    }
+    if (provenance.key !== key || !provenance.result || provenance.result.directory !== final) throw corrupt("belongs to another request");
+    for (const file of provenance.result.files) {
+      const stats = await lstat(file.path).catch(() => undefined);
+      if (!stats?.isFile() || !inside(root, file.path) || !inside(final, file.path) || (await realpath(file.path)) !== file.path) {
+        throw corrupt(`has a missing or redirected ${file.role} file`);
+      }
+      const actual = await sha256File(file.path);
+      if (actual.sha256 !== file.sha256 || actual.bytes !== file.bytes) throw corrupt(`has a ${file.role} file whose SHA-256 changed`);
+    }
+    return { ...provenance.result, alreadyExisted: true };
+  }
+}

@@ -243,6 +243,15 @@ import {
   createAssetPreviewAnimationHandler,
   createAssetRetargetAnimationsHandler,
 } from "./tools/rig.js";
+import { OpenEmber } from "./openember/openember.js";
+import {
+  createOpenEmberGenerateHandler,
+  createOpenEmberListPresetsHandler,
+  OpenEmberGenerateInputSchema,
+  OpenEmberGenerateOutputSchema,
+  OpenEmberListPresetsInputSchema,
+  OpenEmberListPresetsOutputSchema,
+} from "./tools/openember.js";
 import {
   createMeshOptimizeHandler,
   MeshOptimizeInputSchema,
@@ -281,6 +290,7 @@ export interface AssetServerClients {
   textureMode?: TextureProjectionMode;
   /** Tool profile filter; defaults to "detailed". */
   profile?: AssetMcpProfile;
+  openember?: OpenEmber;
 }
 
 export function createAssetServer(clients: Partial<AssetServerClients> = {}): McpServer {
@@ -1362,6 +1372,32 @@ export function createAssetServer(clients: Partial<AssetServerClients> = {}): Mc
       },
     },
     createTextureProjectMatchMaterialsHandler(polyhaven, textureMode),
+  );
+
+  const openember = clients.openember ?? new OpenEmber({ log: (message) => process.stderr.write(`[openember] ${message}\n`) });
+  server.registerTool(
+    "openember_list_presets",
+    {
+      title: "List OpenEmber smoke and fire presets and parameters",
+      description:
+        "Run the pinned local openember-cli 0.25.0 (MIT) to list its embedded presets (plume, chimney: smoke; candle, explosion: fire) with their real values, every tunable scene field with type and limits, the detected GPU/CPU backend, and output limitations. First use may build the CLI with a user-level Rust toolchain (THREENATIVE_OPENEMBER_CLI_PATH overrides; THREENATIVE_TOOLCHAIN_AUTOINSTALL=0 disables). No network after the build.",
+      inputSchema: OpenEmberListPresetsInputSchema,
+      outputSchema: OpenEmberListPresetsOutputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    createOpenEmberListPresetsHandler(openember),
+  );
+  server.registerTool(
+    "openember_generate",
+    {
+      title: "Generate a smoke or fire asset locally with OpenEmber",
+      description:
+        "Simulate an OpenEmber preset with validated parameter overrides and write, under OPENEMBER_OUTPUT_DIR (default ~/Downloads/threenative-asset-mcp/openember), an editable scene.json plus any of: a flipbook atlas (white density-alpha front view with a columns/rows/frames grid; tint fire in the consumer), a PNG still (GPU raymarch on a studio stage, or CPU front projection) and a density/temperature VDB. Returns paths, SHA-256, the backend and resolution actually used, and a provenance file with the MIT notice. An identical request reuses its verified output. Requires acceptLicense: true.",
+      inputSchema: OpenEmberGenerateInputSchema,
+      outputSchema: OpenEmberGenerateOutputSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    createOpenEmberGenerateHandler(openember),
   );
 
   const closeServer = server.close.bind(server);
