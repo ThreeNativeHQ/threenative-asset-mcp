@@ -264,9 +264,12 @@ describe("OpenEmber generation", () => {
     provenance.result.backend.fallback = true;
     await writeFile(first.provenancePath, JSON.stringify(provenance));
     await configureFakeOpenEmber(fake.path, { sleepMs: 3_000 });
+    const renders = async () => (await calls(fake)).filter((call) => call.argv[0] === "render").length;
+    const before = await renders();
     const controller = new AbortController();
     const pending = engine.generate({ ...candle, outputs: ["still"] }, { signal: controller.signal });
-    setTimeout(() => controller.abort(), 300);
+    await vi.waitFor(async () => expect(await renders()).toBeGreaterThan(before), { timeout: 10_000 });
+    controller.abort();
     await expect(pending).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
     expect(sha256(await readFile(first.still!.path))).toBe(first.still && first.files.find((file) => file.role === "still")!.sha256);
   });
@@ -295,12 +298,14 @@ describe("OpenEmber generation", () => {
   });
 
   it("releases a cancelled caller that is still waiting in the queue", async () => {
-    const { engine } = await setup({ sleepMs: 2_000 });
+    const { engine, fake } = await setup({ sleepMs: 2_000 });
     const running = engine.generate({ ...candle, outputs: ["still"] });
     const controller = new AbortController();
     const queued = engine.generate({ ...candle, preset: "plume", outputs: ["still"] }, { signal: controller.signal });
+    // The first job is inside its 2 s render, so the second is still queued when it is cancelled.
+    await vi.waitFor(async () => expect((await calls(fake)).some((call) => call.argv[0] === "render")).toBe(true), { timeout: 10_000 });
     const started = Date.now();
-    setTimeout(() => controller.abort(), 100);
+    controller.abort();
     await expect(queued).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
     expect(Date.now() - started).toBeLessThan(1_500);
     await running;
@@ -354,10 +359,12 @@ describe("OpenEmber generation", () => {
   });
 
   it("stops on caller cancellation and leaves nothing behind", async () => {
-    const { engine, outputRoot } = await setup({ sleepMs: 5_000 });
+    const { engine, fake: cli, outputRoot } = await setup({ sleepMs: 5_000 });
     const controller = new AbortController();
     const pending = engine.generate({ ...candle, outputs: ["still"] }, { signal: controller.signal });
-    setTimeout(() => controller.abort(), 300);
+    // Abort inside the 5 s render, not on a timer: under load a timer can fire while the shared params job runs.
+    await vi.waitFor(async () => expect((await calls(cli)).some((call) => call.argv[0] === "render")).toBe(true), { timeout: 10_000 });
+    controller.abort();
     await expect(pending).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
     expect(await readdir(outputRoot)).toEqual([]);
   });
