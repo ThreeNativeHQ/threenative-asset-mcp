@@ -382,7 +382,17 @@ export function run(
     );
     const killGroup = (why: "timeout" | "abort") => {
       killedGroup ??= why;
-      if (child.pid !== undefined) killTree(child.pid);
+      if (child.pid === undefined) return;
+      // A root that already exited may have a recycled PID: then only its own group, never that PID or its /proc tree.
+      if (child.exitCode !== null || child.signalCode !== null) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // no such group
+        }
+        return;
+      }
+      killTree(child.pid);
     };
     const onAbort = () => killGroup("abort");
     const timer = group ? setTimeout(() => killGroup("timeout"), options.timeoutMs) : undefined;
@@ -523,7 +533,11 @@ export async function ensureOpenEmberCli(
   }
   // The build belongs to its waiters, not to the caller that started it: one caller's cancel only ends its own wait,
   // and the build is aborted (children killed, work directory removed) when no caller is left waiting.
+  if (options.signal?.aborted) throw cancelled();
   let build = builds.get(cached);
+  if (!build && (await isExecutableFile(cached)) && (await cliVersion(cached))) return { path: cached, version: VERSION_LINE };
+  if (options.signal?.aborted) throw cancelled();
+  build = builds.get(cached);
   if (!build) {
     const controller = new AbortController();
     const entry = { controller, waiters: 0, promise: Promise.resolve("") };
@@ -784,6 +798,7 @@ export class OpenEmber {
 
   /** Resolved once per server; a failure or a cancel is not remembered, so installing the CLI later needs no restart. */
   private async executable(signal?: AbortSignal): Promise<{ path: string; version: string }> {
+    if (signal?.aborted) throw cancelled();
     if (this.resolved) return this.resolved;
     this.resolved = await ensureOpenEmberCli(this.environment, this.log, { ...(signal ? { signal } : {}), ...(this.provision ? { provision: this.provision } : {}) });
     return this.resolved;
@@ -835,6 +850,7 @@ export class OpenEmber {
   async listPresets(options: { signal?: AbortSignal } = {}): Promise<OpenEmberPresetListing> {
     const signal = options.signal;
     const { path, version } = await this.executable(signal);
+    if (signal?.aborted) throw cancelled();
     const parameters = await abortable(this.parameterTable(), signal);
     const cli = (args: readonly string[], directory: string) => this.cli(args, directory, signal ? { signal } : {});
     return await this.scratch(async (directory) => {
@@ -872,6 +888,7 @@ export class OpenEmber {
     validateRequest(request);
     // Cancellation covers the cold start too: a cancelled caller stops waiting for the shared build or table.
     const { version } = await this.executable(options.signal);
+    if (options.signal?.aborted) throw cancelled();
     const entries = validateParams(request.params, await abortable(this.parameterTable(), options.signal));
     const canonical = canonicalRequest(request);
     const key = createHash("sha256")

@@ -425,6 +425,38 @@ describe("OpenEmber cold-start cancellation", () => {
     await expect(lstat(cold.cached)).rejects.toThrow();
   });
 
+  it("does not remember a cancelled build: the next caller starts a fresh one", async () => {
+    const cold = await coldStart();
+    const controller = new AbortController();
+    const engine = cold.engine();
+    const first = engine.listPresets({ signal: controller.signal });
+    await vi.waitFor(() => expect(cold.builds).toHaveLength(1));
+    controller.abort();
+    await expect(first).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    const second = engine.listPresets();
+    await vi.waitFor(() => expect(cold.builds).toHaveLength(2));
+    expect(cold.builds[0]!.signal.aborted).toBe(true);
+    expect(cold.builds[1]!.signal.aborted).toBe(false);
+    cold.release();
+    expect((await second).toolchain.path).toBe(cold.cached);
+  });
+
+  it("runs no CLI for an already-cancelled call once the CLI is resolved", async () => {
+    // A failed params run resolves the CLI but leaves no parameter table behind.
+    const { engine, fake } = await setup();
+    await configureFakeOpenEmber(fake.path, { failParams: true });
+    await expect(engine.listPresets()).rejects.toMatchObject({ code: "OPENEMBER_CLI_FAILED" });
+    await configureFakeOpenEmber(fake.path, {});
+    const before = (await calls(fake)).length;
+    const controller = new AbortController();
+    controller.abort();
+    await expect(engine.generate({ ...candle, preset: "plume" }, { signal: controller.signal })).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    await expect(engine.listPresets({ signal: controller.signal })).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    // A spawned params child logs after these calls return, so check the job itself: none was started.
+    expect((engine as unknown as { parameters?: unknown }).parameters).toBeUndefined();
+    expect((await calls(fake)).length).toBe(before);
+  });
+
   it("keeps the shared build for the callers still waiting, publishes it once, and reuses the cache", async () => {
     const cold = await coldStart();
     const controller = new AbortController();
@@ -460,16 +492,17 @@ describe("OpenEmber cold-start cancellation", () => {
       const controller = new AbortController();
       // A stand-in for cargo: it starts a long-running "compiler" child and waits for it.
       const pending = run("/bin/sh", ["-c", `sleep 60 & echo $! > "${pidFile}"; wait`], {
-        timeoutMs: mode === "timeout" ? 500 : 60_000,
+        // The pid file is written before anything else, so a 3 s budget leaves ample room under load.
+        timeoutMs: mode === "timeout" ? 3_000 : 60_000,
         environment: { PATH: process.env.PATH },
         signal: controller.signal,
         group: true,
       });
-      await vi.waitFor(async () => expect((await readFile(pidFile, "utf8").catch(() => "")).trim()).not.toBe(""));
+      await vi.waitFor(async () => expect((await readFile(pidFile, "utf8").catch(() => "")).trim()).not.toBe(""), { timeout: 10_000 });
       const grandchild = Number((await readFile(pidFile, "utf8")).trim());
       if (mode === "abort") controller.abort();
       await expect(pending).rejects.toMatchObject({ code: mode === "abort" ? "OPENEMBER_CANCELLED" : "OPENEMBER_TIMEOUT" });
-      await vi.waitFor(() => expect(alive(grandchild)).toBe(false));
+      await vi.waitFor(() => expect(alive(grandchild)).toBe(false), { timeout: 5_000 });
     }
   });
 });

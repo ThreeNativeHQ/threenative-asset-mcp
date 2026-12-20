@@ -15,6 +15,8 @@ export interface FakeOpenEmberOptions {
   readonly sleepMs?: number;
   /** Writes a `still.png` that is not a PNG, to exercise output validation. */
   readonly corruptStill?: boolean;
+  /** `params` exits with an error. */
+  readonly failParams?: boolean;
 }
 
 export interface FakeOpenEmber {
@@ -74,6 +76,7 @@ if (argv[0] === "--version") { process.stdout.write(config.version + "\n"); proc
 const command = argv[0] === "preset" || argv[0] === "export" || argv[0] === "render" ? argv[0] + " " + argv[1] : argv[0];
 if (!argv.includes("--json")) fail(command, "usage", "fake requires --json");
 if (command === "doctor") out({ command, gpu_available: !cpu, solver: cpu ? "cpu" : "gpu", fallback: cpu, cpu_fallback_res: 32, voxel_limit: 2097152, presets: Object.keys(PRESETS), build: "0.25.0", note: null });
+if (command === "params" && config.failParams) fail(command, "io", "fake params failure");
 if (command === "params") out({ command, count: FIELDS.length, fields: FIELDS.map(([name, type, def]) => ({ name, type, default: def, help: name })) });
 if (command === "preset list") out({ command, presets: Object.keys(PRESETS), count: 4 });
 if (command === "preset apply") {
