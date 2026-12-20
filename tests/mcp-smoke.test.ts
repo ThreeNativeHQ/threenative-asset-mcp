@@ -614,7 +614,7 @@ describe("built stdio package", () => {
     const refused = (await callTool(child, 3, "openember_generate", { preset: "candle" })) as { result: { isError?: boolean } };
     expect(refused.result.isError).toBe(true);
     const generated = (await callTool(child, 4, "openember_generate", {
-      preset: "plume", params: { buoyancy: 2.4 }, outputs: ["flipbook"], frames: { start: 1, end: 9 }, flipbookFrameSize: 32, acceptLicense: true,
+      preset: "plume", params: { buoyancy: 2.4 }, outputs: ["flipbook"], frames: { start: 1, end: 9 }, flipbookFrameSize: 32, flipbookStep: 1, acceptLicense: true,
     })) as { result: { isError?: boolean; structuredContent: { flipbook: { path: string; columns: number; frames: number }; files: Array<{ path: string; sha256: string }> } } };
     expect(generated.result.isError).toBeFalsy();
     expect(generated.result.structuredContent.flipbook).toMatchObject({ columns: 3, frames: 9 });

@@ -1392,7 +1392,7 @@ export function createAssetServer(clients: Partial<AssetServerClients> = {}): Mc
     {
       title: "Generate a smoke or fire asset locally with OpenEmber",
       description:
-        "Simulate an OpenEmber preset with validated parameter overrides and write, under OPENEMBER_OUTPUT_DIR (default ~/Downloads/threenative-asset-mcp/openember), an editable scene.json plus any of: a flipbook atlas (white density-alpha front view with a columns/rows/frames grid; tint fire in the consumer), a PNG still (GPU raymarch on a studio stage, or CPU front projection) and a density/temperature VDB. Returns paths, SHA-256, the backend and resolution actually used, and a provenance file with the MIT notice. An identical request reuses its verified output. Requires acceptLicense: true.",
+        "Simulate an OpenEmber preset with validated parameter overrides and write, under OPENEMBER_OUTPUT_DIR (default ~/Downloads/threenative-asset-mcp/openember), an editable scene.json plus any of: a sprite sheet (every flipbookStep-th step, cropped to the subject, white density-alpha front view with a columns/rows/frames grid; tint fire in the consumer) beside the untouched upstream atlas, a PNG still (GPU raymarch on a studio stage, or CPU front projection) and a density/temperature VDB. Returns paths, SHA-256, the backend and resolution actually used, and a provenance file with the MIT notice. Render fields (emission, zoom, ...) change only the still. An identical request reuses its verified output. Requires acceptLicense: true.",
       inputSchema: OpenEmberGenerateInputSchema,
       outputSchema: OpenEmberGenerateOutputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

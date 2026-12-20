@@ -365,37 +365,52 @@ not bundle OpenEmber, its desktop app or its own MCP server.
 - `openember_list_presets` — lists the embedded presets with their real values (`plume` and `chimney` for smoke,
   `candle` and `explosion` for fire), every scene field `params` accepts with its type and this MCP's limits, the
   detected backend (GPU device or CPU solver) and the output limitations.
-- `openember_generate` — `{ preset, params?, outputs?, frames?, resolution?, flipbookFrameSize?, stillSize?, backend?,
-  acceptLicense: true }`. It applies the preset, sets the validated `params` (for example
-  `{"emission": 3, "vorticity": 1.2, "gravity": [0, -4, 0]}`), reads them back from the scene, and runs the requested
-  exports in a private temporary directory. The finished directory appears atomically under `OPENEMBER_OUTPUT_DIR`
-  (default `~/Downloads/threenative-asset-mcp/openember`) as `<preset>-<request hash>/`:
+- `openember_generate` — `{ preset, params?, outputs?, frames?, resolution?, flipbookFrameSize?, flipbookStep?,
+  flipbookFit?, stillFrame?, stillSize?, backend?, acceptLicense: true }`. It applies the preset, sets the validated `params` (for
+  example `{"emission": 3, "vorticity": 1.2, "gravity": [0, -4, 0]}`), reads them back from the scene, and runs the
+  requested exports in a private temporary directory. The finished directory appears atomically under
+  `OPENEMBER_OUTPUT_DIR` (default `~/Downloads/threenative-asset-mcp/openember`) as `<preset>-<request hash>/`:
   - `scene.json` — the editable OpenEmber scene (version 1).
-  - `flipbook/flipbook.png`, `flipbook.json`, `manifest.json` — a PNG atlas with `columns`, `rows` and `frames`, the
-    same grid contract as the Unity Labs flipbooks in `asset_search`.
-  - `still.png` — one render of frame `frames.end`.
-  - `volume.vdb` — float `density` and `temperature` grids of frame `frames.end`.
+  - `sprite.png` and `sprite.json` — the sprite sheet this MCP derives from the upstream atlas: every
+    `flipbookStep`th step (default 2) of `frames` (default 1–128), each frame cropped to one square around the
+    subject's union alpha bounds (`flipbookFit`, default on) and resized to `flipbookFrameSize`. `sprite.json` records
+    `columns`, `rows`, `frames`, the step, the crop and the SHA-256 of its source atlas. With `flipbookStep: 1` and
+    `flipbookFit: false` the result points at the upstream atlas itself and no sprite is written.
+  - `flipbook/flipbook.png`, `flipbook.json`, `manifest.json` — the unmodified upstream `export flipbook` output for
+    every step in `frames`.
+  - `still.png` — one render of step `stillFrame` (default 40; an explosion fireball is at its fullest near 30–60).
+  - `volume.vdb` — float `density` and `temperature` grids of step `stillFrame`.
   - `openember-provenance.json` — request, exact argv, every CLI report, file SHA-256 values and the MIT notice.
 
   The result returns every path with its SHA-256, the solver and grid resolution actually used, the still renderer
-  and warnings. An identical request returns the verified existing directory (`alreadyExisted: true`) without
-  running the CLI. A directory whose bytes no longer match its provenance is refused, not reused.
+  and warnings. `fallback` is true only when an `auto` request fell back to the CPU. An identical request returns the
+  verified existing directory (`alreadyExisted: true`) without running the CLI, except an `auto` result that fell back
+  to the CPU, which is regenerated. A directory whose bytes no longer match its provenance is refused, not reused.
 
-Budgets: grid 16–128, frames 1–240, at most 64 flipbook frames and a 2048 px atlas side, still up to 1920x1080,
-`substeps` 1–16, `pressure_iterations` 1–200, `burner_holes` 1–12, other floats within ±1000, one job at a time and
-300 s per CLI command. `backend: "cpu"` forces the CPU solver.
+Budgets: grid 16–128, steps 1–240, at most 64 sprite frames, a 256 px sprite frame, a still up to 1920x1080,
+`dt` 0.001–0.1, `substeps` 1–16, `pressure_iterations` 1–200, other floats within ±1000, one job at a time, 300 s per
+CLI command and 64 MiB of output. `backend: "cpu"` forces the CPU solver. `params` offers the 20 fields the pinned
+`set` command writes; `params` also lists `burner_holes`, `burner_spacing` and `confinement`, which `set` rejects.
 
 Limitations, as measured on 2026-12-20:
 
-- The flipbook is OpenEmber's front-view density projection: white RGB, alpha from density, consecutive 60 fps
-  frames of the whole grid. It suits smoke sprites. Fire colour is not in the atlas, so tint it in the consumer. The
-  CLI has no frame step or subject fit, so a 64-frame window covers about one second; pick a later `frames` window to
-  see later motion.
+- The flipbook comes from OpenEmber's front-view density projection: white RGB, alpha from density, one frame per
+  simulation step (`dt`, 1/60 s by default). Fire colour is not in it, so tint it in the consumer. Render fields
+  (`exposure`, `smoke_sigma`, `emission`, `fire_threshold`, `zoom`) change only the still; the result warns when they
+  are set with a flipbook or VDB output.
+- Small presets such as `candle` cover only a few voxels, so a fitted frame is soft. A flat edge where the subject
+  meets the top or bottom of a frame is the simulation box (the emitter sits on the floor, a rising explosion
+  reaches the ceiling), not the crop. Late explosion frames fade to faint haze, and the candle grows without
+  flickering: both are the upstream simulation.
 - A GPU still is a raymarched render on OpenEmber's studio stage (sky, floor and contact shadow), not a transparent
-  sprite. With no GPU, or with `backend: "cpu"`, the solver caps at 32³ and the still is a front-view projection.
+  sprite. Its camera aims at the grid centre: the candle stays small, and `zoom: 0.3` moved it out of frame. With no
+  GPU, or with `backend: "cpu"`, the solver caps at 32³ and the still is a front-view projection.
+- The sprite sheet has the same `columns`, `rows` and `frames` fields as the Unity Labs flipbook entries in
+  `asset_search`. No ThreeNative runtime playback of it was tested here.
 - ThreeNative has no VDB runtime consumer. Use the VDB in Blender or Houdini.
-- `.ember` node projects, GIF/MP4/EXR export and the desktop app are not exposed. Only Linux with an NVIDIA GPU
-  (Vulkan) and the forced CPU path were tested.
+- `.ember` node projects, GIF/MP4/EXR export and the desktop app are not exposed. A first-use build blocks the call
+  for the cargo build and ignores cancellation. Only Linux with an NVIDIA GPU (Vulkan) and the forced CPU path were
+  tested.
 
 The CLI comes from `THREENATIVE_OPENEMBER_CLI_PATH` (absolute path to an `openember-cli` that reports 0.25.0), else the
 toolchain cache. When neither exists and `THREENATIVE_TOOLCHAIN_AUTOINSTALL` is not `0`, the first call downloads the

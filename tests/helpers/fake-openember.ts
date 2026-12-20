@@ -52,12 +52,22 @@ const backend = (requested) => {
   return { backend: cpu ? "cpu" : "gpu", fallback: cpu, res, device: cpu ? "CPU reference solver" : "Fake GPU",
     note: cpu && requested > 32 ? "OPENEMBER_CPU=1: CPU solver at 32^3 instead of " + requested + "^3" : cpu ? "OPENEMBER_CPU=1: CPU solver at " + res + "^3" : null };
 };
-function png(width, height) {
-  const b = Buffer.alloc(33);
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
-  b.writeUInt32BE(13, 8); b.write("IHDR", 12, "latin1"); b.writeUInt32BE(width, 16); b.writeUInt32BE(height, 20);
-  b[24] = 8; b[25] = 6;
-  return b;
+const zlib = require("node:zlib");
+const CRC = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const byte of buf) c = CRC[(c ^ byte) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const body = Buffer.concat([Buffer.from(type, "latin1"), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body)); return Buffer.concat([len, body, crc]); };
+// A real RGBA PNG. pixel(x, y) returns [r, g, b, a].
+function png(width, height, pixel = () => [0, 0, 0, 0]) {
+  const header = Buffer.alloc(13); header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 6;
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw.set(pixel(x, y), y * (width * 4 + 1) + 1 + x * 4);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+// Frame f of a flipbook: a small white blob low in the tile that grows with f, like a rising plume.
+function blob(size, f) {
+  const r = Math.max(1, Math.round(size * (0.04 + 0.002 * f)));
+  const cx = size / 2, cy = size * 0.75;
+  return (x, y) => ((x - cx) ** 2 + (y - cy) ** 2 <= r * r ? [255, 255, 255, 255] : [0, 0, 0, 0]);
 }
 function scene() { return JSON.parse(fs.readFileSync(argv[2], "utf8")); }
 if (argv[0] === "--version") { process.stdout.write(config.version + "\n"); process.exit(0); }
@@ -80,7 +90,8 @@ if (command === "set") {
   for (const assignment of argv.slice(2).filter((a) => a !== "--json")) {
     const [key, value] = assignment.split("=");
     const field = FIELDS.find((f) => f[0] === key);
-    if (!field) fail(command, "usage", "unknown field " + JSON.stringify(key));
+    // Like the pinned CLI: params lists burner_holes, but set has no case for it.
+    if (!field || key === "burner_holes") fail(command, "usage", "unknown field " + JSON.stringify(key));
     const parsed = field[1] === "bool" ? value === "true" : field[1] === "[f32; 3]" ? value.split(",").map(Number) : Number(value);
     (field[1].startsWith("render") ? file.render : file.sim)[key] = parsed;
     names.push(key);
@@ -99,7 +110,10 @@ if (command === "export flipbook") {
   const rows = Math.ceil(count / columns);
   const dir = flag("--out", "flip");
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, dir + ".png"), Buffer.concat([png(columns * size, rows * size), Buffer.from(s.preset + JSON.stringify(s.sim))]));
+  const frame = (x, y) => { const c = Math.floor(x / size), r = Math.floor(y / size), i = r * columns + c; return i < count ? blob(size, start + i)(x % size, y % size) : [0, 0, 0, 0]; };
+  // The preset name rides in a tEXt chunk so a test can tell which preset produced an atlas.
+  const atlas = png(columns * size, rows * size, frame);
+  fs.writeFileSync(path.join(dir, dir + ".png"), Buffer.concat([atlas.subarray(0, 33), chunk("tEXt", Buffer.from("preset\0" + s.preset + JSON.stringify(s.sim), "latin1")), atlas.subarray(33)]));
   fs.writeFileSync(path.join(dir, dir + ".json"), JSON.stringify({ frame_width: size, frame_height: size, count, columns, rows, atlas: dir + ".png", start, end, step: 1, pass: "beauty" }));
   fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ name: dir, format: "flipbook", files: [] }));
   out({ command, ...backend(res), atlas: "./" + dir + "/" + dir + ".png", out: "./" + dir, frames: count, columns, rows, range: [start, end] });
@@ -107,7 +121,7 @@ if (command === "export flipbook") {
 if (command === "render still") {
   const s = scene();
   const [width, height] = flag("--size", "1280x720").split("x").map(Number);
-  fs.writeFileSync(flag("--out", "still.png"), config.corruptStill ? Buffer.from("not a png") : Buffer.concat([png(width, height), Buffer.from(s.preset + JSON.stringify(s.render))]));
+  fs.writeFileSync(flag("--out", "still.png"), config.corruptStill ? Buffer.from("not a png") : Buffer.concat([png(width, height).subarray(0, 33), chunk("tEXt", Buffer.from("preset\0" + s.preset + JSON.stringify(s.render), "latin1")), png(width, height).subarray(33)]));
   out({ command: "render", ...backend(res), renderer: cpu ? "cpu-projection" : "gpu", render_note: cpu ? "OPENEMBER_CPU=1: front-view CPU image used" : null, width, height, frame: Number(flag("--frame", "1")) });
 }
 if (command === "export vdb") {

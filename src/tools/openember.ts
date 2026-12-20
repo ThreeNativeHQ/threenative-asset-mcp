@@ -8,7 +8,7 @@ import {
   type OpenEmberRequest,
 } from "../openember/openember.js";
 
-/** Budgets: at most 240 simulated frames, 64 flipbook frames, a 2048 px atlas side and a 1920x1080 still. */
+/** Budgets: at most 240 simulated frames, 64 sprite frames, a 2048 px sprite side and a 1920x1080 still. */
 const MAX_FRAME = 240;
 const MAX_FLIPBOOK_FRAMES = 64;
 const MAX_ATLAS_SIDE = 2_048;
@@ -33,10 +33,13 @@ export const OpenEmberGenerateInputSchema = z
     frames: z
       .object({ start: z.number().int().min(1).max(MAX_FRAME), end: z.number().int().min(1).max(MAX_FRAME) })
       .strict()
-      .default({ start: 1, end: 48 })
-      .describe("Inclusive simulation frames. The flipbook covers start..end; the still and the VDB show frame end."),
+      .default({ start: 1, end: 128 })
+      .describe("Inclusive simulation steps the sprite sheet samples."),
     resolution: z.number().int().min(16).max(128).default(64).describe("Cubic grid size. The CPU solver caps it at 32 and says so."),
-    flipbookFrameSize: z.number().int().min(16).max(256).default(128).describe("Square pixel size of one flipbook frame."),
+    flipbookFrameSize: z.number().int().min(16).max(256).default(128).describe("Square pixel size of one sprite frame."),
+    flipbookStep: z.number().int().min(1).max(8).default(2).describe("Keep every Nth step, so a sheet spans more motion."),
+    flipbookFit: z.boolean().default(true).describe("Crop every frame to the subject's union alpha bounds; false keeps the whole grid view."),
+    stillFrame: z.number().int().min(1).max(MAX_FRAME).default(40).describe("Simulation step the still and the VDB show; an explosion fireball is at its fullest near 30-60."),
     stillSize: z
       .object({ width: z.number().int().min(16).max(1_920), height: z.number().int().min(16).max(1_080) })
       .strict()
@@ -50,8 +53,10 @@ export const OpenEmberGenerateInputSchema = z
 const OpenEmberGenerateRequestSchema = OpenEmberGenerateInputSchema.superRefine((input, context) => {
     if (input.frames.start > input.frames.end) context.addIssue({ code: "custom", path: ["frames"], message: "start must not exceed end" });
     if (input.outputs.includes("flipbook")) {
-      const count = input.frames.end - input.frames.start + 1;
-      if (count > MAX_FLIPBOOK_FRAMES) context.addIssue({ code: "custom", path: ["frames"], message: `a flipbook holds at most ${MAX_FLIPBOOK_FRAMES} frames` });
+      const count = Math.floor((input.frames.end - input.frames.start) / input.flipbookStep) + 1;
+      if (count > MAX_FLIPBOOK_FRAMES) {
+        context.addIssue({ code: "custom", path: ["frames"], message: `a sprite sheet holds at most ${MAX_FLIPBOOK_FRAMES} frames; raise flipbookStep or narrow frames` });
+      }
       if (Math.ceil(Math.sqrt(count)) * input.flipbookFrameSize > MAX_ATLAS_SIDE) {
         context.addIssue({ code: "custom", path: ["flipbookFrameSize"], message: `the atlas side would exceed ${MAX_ATLAS_SIDE} px` });
       }
@@ -106,6 +111,11 @@ export const OpenEmberGenerateOutputSchema = z.object({
       width: z.number().int(),
       height: z.number().int(),
       range: z.tuple([z.number().int(), z.number().int()]),
+      step: z.number().int(),
+      fitted: z.boolean(),
+      crop: z.object({ x: z.number().int(), y: z.number().int(), size: z.number().int() }).nullable(),
+      source: z.string(),
+      raw: z.object({ path: z.string(), columns: z.number().int(), rows: z.number().int(), frames: z.number().int(), frameWidth: z.number().int() }),
       projection: z.string(),
       colour: z.string(),
     })

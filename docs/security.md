@@ -75,7 +75,7 @@ Use separate `ASSET_DOWNLOAD_DIR`, `AUDIO_DOWNLOAD_DIR`, `FAB_DOWNLOAD_DIR`, and
 | `texture_project_inspect` | Reads an existing texture run and can write a contact sheet in the local run directory. |
 | `creature_compile` | Compiles supplied project-local source with the bundled compiler, invoking Node and writing creature artifacts. |
 | `creature_preview` | Writes preview artifacts using local Chromium or Python with NumPy and Pillow. |
-| `openember_generate` | Runs the local pinned `openember-cli` with validated arguments and writes a scene, flipbook, still or VDB under `OPENEMBER_OUTPUT_DIR`. No caller path reaches the CLI. Requires `acceptLicense: true`. |
+| `openember_generate` | Runs the local pinned `openember-cli` with validated arguments and writes a scene, sprite sheet, upstream flipbook, still or VDB under `OPENEMBER_OUTPUT_DIR`. No caller path reaches the CLI. Requires `acceptLicense: true`. |
 
 ### Credentials and subprocesses
 

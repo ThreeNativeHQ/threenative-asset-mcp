@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, lstat, mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import sharp from "sharp";
 
 import { autoInstallEnabled, toolchainCacheDir } from "../unreal/provision.js";
 import { publishExecutable, runCandidate } from "../unreal/executable-publish.js";
@@ -59,20 +61,33 @@ SOFTWARE.
 const LICENSE = Object.freeze({
   spdx: "MIT",
   summary:
-    "Generated locally by MIT-licensed OpenEmber. The scene JSON derives from an MIT preset: keep the OpenEmber notice (in openember-provenance.json) with redistributed scene files. Rendered images and volumes are your own output.",
+    "Generated locally by MIT-licensed OpenEmber. The scene JSON derives from an MIT preset: keep the OpenEmber notice (in openember-provenance.json) with redistributed scene files. Upstream states no terms for rendered images or volumes, and this MCP adds none.",
   url: `${OPENEMBER_SOURCE.repository}/blob/${OPENEMBER_SOURCE.commit}/LICENSE`,
 });
 
 /** Bumped whenever the files, argv or labels a request produces change, so old outputs stop matching. */
-const OUTPUT_CONTRACT = 1;
+const OUTPUT_CONTRACT = 3;
 
 /** Cost ceilings this MCP adds on top of the CLI's own validation. The CLI accepts any u32 for these. */
 const PARAMETER_LIMITS: Record<string, { min: number; max: number }> = {
   dt: { min: 0.001, max: 0.1 },
   substeps: { min: 1, max: 16 },
   pressure_iterations: { min: 1, max: 200 },
-  burner_holes: { min: 1, max: 12 },
 };
+
+/**
+ * Fields the pinned `set` command really writes (`apply()` in openember-cli's sim_cmds.rs). `params` also lists
+ * burner_holes, burner_spacing and confinement, but `set` rejects them, so they are not offered.
+ */
+const SETTABLE = new Set([
+  "dt", "substeps", "buoyancy", "vorticity", "cooling", "ambient_temperature", "density_dissipation", "gravity", "wind",
+  "ignition_temperature", "turbulence", "velocity_damping", "pressure_iterations", "mac_cormack", "turbulence_seed",
+  "exposure", "smoke_sigma", "emission", "fire_threshold", "zoom",
+]);
+/** The raw upstream frame size when the sprite is fitted, so the crop keeps detail. */
+const FIT_SOURCE_SIZE = 256;
+const ALPHA_THRESHOLD = 8;
+const STALE_SCRATCH_MS = 60 * 60 * 1000;
 const FLOAT_LIMIT = 1_000;
 const U32_MAX = 4_294_967_295;
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
@@ -108,6 +123,12 @@ export interface OpenEmberRequest {
   readonly frames: { readonly start: number; readonly end: number };
   readonly resolution: number;
   readonly flipbookFrameSize: number;
+  /** Keep every Nth simulated frame in the sprite sheet. */
+  readonly flipbookStep: number;
+  /** Crop every frame to the union of the subject's alpha bounds before packing. */
+  readonly flipbookFit: boolean;
+  /** Simulation step the still and the VDB show. */
+  readonly stillFrame: number;
   readonly stillSize: { readonly width: number; readonly height: number };
   readonly backend: "auto" | "cpu";
 }
@@ -138,7 +159,7 @@ interface CliReport {
 }
 
 export interface GeneratedFile {
-  readonly role: "scene" | "flipbook-atlas" | "flipbook-sidecar" | "flipbook-manifest" | "still" | "vdb";
+  readonly role: "scene" | "flipbook-atlas" | "flipbook-sidecar" | "flipbook-manifest" | "sprite" | "sprite-sidecar" | "still" | "vdb";
   readonly path: string;
   readonly bytes: number;
   readonly sha256: string;
@@ -164,6 +185,12 @@ export interface OpenEmberResult {
     readonly width: number;
     readonly height: number;
     readonly range: readonly [number, number];
+    readonly step: number;
+    readonly fitted: boolean;
+    /** Square crop in raw frame pixels, the same for every frame; null when the frame is used whole. */
+    readonly crop: { readonly x: number; readonly y: number; readonly size: number } | null;
+    readonly source: string;
+    readonly raw: { readonly path: string; readonly columns: number; readonly rows: number; readonly frames: number; readonly frameWidth: number };
     readonly projection: string;
     readonly colour: string;
   };
@@ -208,11 +235,12 @@ export interface OpenEmberPresetListing {
 }
 
 const LIMITATIONS = [
-  "export flipbook is OpenEmber's front-view density projection: white RGB with alpha from density, consecutive 60 fps frames of the whole grid (the CLI has no frame step or subject fit, so the subject can be small and 64 frames cover about one second). It suits smoke sprites; fire colour is not in the atlas, so tint it in the consumer or use the still or the VDB temperature grid. Pick a later frames window to see later motion.",
-  "A GPU still is a raymarched render on OpenEmber's studio stage (sky, floor and contact shadow), not a transparent sprite. Without a GPU, or with backend cpu, the still is the front-view density projection over a dark background.",
-  "The CPU solver caps the grid at 32^3; the result reports the resolution actually used.",
+  "The flipbook comes from OpenEmber's front-view density projection: white RGB with alpha from density, one frame per simulation step (dt, 1/60 s by default). Fire colour is not in it, so tint it in the consumer or use the still or the VDB temperature grid. Render fields (exposure, smoke_sigma, emission, fire_threshold, zoom) change only the still.",
+  "By default the sprite sheet keeps every 2nd step of steps 1-128 and crops every frame to the subject's union alpha bounds (flipbookStep, flipbookFit). The untouched upstream atlas stays in flipbook/ beside it. Small presets such as candle still upscale from few voxels and look soft. A flat edge where the subject meets the top or bottom of a frame is the simulation box (emitter at the floor, rising volume at the ceiling), not the crop.",
+  "A GPU still is a raymarched render on OpenEmber's studio stage (sky, floor and contact shadow), not a transparent sprite, from a fixed camera aimed at the grid centre: the candle stays small, and zoom 0.3 moved it out of frame. Without a GPU, or with backend cpu, the still is the front-view density projection over a dark background.",
+  "The CPU solver caps the grid at 32^3; the result reports the resolution actually used. An auto request that fell back to the CPU is regenerated on the next call instead of being reused.",
   "The VDB holds float density and temperature grids for Blender or Houdini. ThreeNative has no VDB runtime consumer.",
-  "Versioned .ember node projects, GIF/MP4/EXR export and the desktop app are not exposed.",
+  "Versioned .ember node projects, GIF/MP4/EXR export and the desktop app are not exposed. A first-use build blocks the call for the cargo build and ignores cancellation.",
 ];
 
 function outputRootFrom(options: OpenEmberOptions, environment: NodeJS.ProcessEnv): string {
@@ -323,15 +351,24 @@ async function provision(environment: NodeJS.ProcessEnv, log: (message: string) 
   await mkdir(work, { recursive: true });
   try {
     log(`Downloading OpenEmber ${OPENEMBER_SOURCE.version} source (${OPENEMBER_SOURCE.commit.slice(0, 12)})…`);
-    const response = await fetch(OPENEMBER_SOURCE.archiveUrl, { headers: { "user-agent": "threenative-asset-mcp" } });
-    if (!response.ok) {
+    const response = await fetch(OPENEMBER_SOURCE.archiveUrl, {
+      headers: { "user-agent": "threenative-asset-mcp" },
+      signal: AbortSignal.timeout(600_000),
+    });
+    if (!response.ok || !response.body) {
       throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `Downloading the OpenEmber source failed with HTTP ${response.status}.`, true);
     }
-    const declared = Number(response.headers.get("content-length") ?? 0);
-    if (declared > OPENEMBER_SOURCE.archiveMaxBytes) throw new OpenEmberError("OPENEMBER_BUILD_FAILED", "The OpenEmber source archive is larger than expected.");
-    const archive = Buffer.from(await response.arrayBuffer());
+    // codeload sends no Content-Length, so the cap is enforced while streaming.
+    const chunks: Buffer[] = [];
+    let received = 0;
+    for await (const chunk of response.body) {
+      received += chunk.byteLength;
+      if (received > OPENEMBER_SOURCE.archiveMaxBytes) throw new OpenEmberError("OPENEMBER_BUILD_FAILED", "The OpenEmber source archive is larger than expected.");
+      chunks.push(Buffer.from(chunk));
+    }
+    const archive = Buffer.concat(chunks);
     const digest = createHash("sha256").update(archive).digest("hex");
-    if (archive.length > OPENEMBER_SOURCE.archiveMaxBytes || digest !== OPENEMBER_SOURCE.archiveSha256) {
+    if (digest !== OPENEMBER_SOURCE.archiveSha256) {
       throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `The OpenEmber source archive does not match its pinned SHA-256 (got ${digest}).`);
     }
     const archivePath = join(work, "source.tar.gz");
@@ -482,6 +519,67 @@ async function assertVdb(path: string): Promise<void> {
   }
 }
 
+/**
+ * Packs every `step`th frame of the upstream atlas into a new atlas. With `fit`, every frame is cropped to one square
+ * around the union of the picked frames' alpha bounds (so the subject does not jitter), then resized to `frameSize`.
+ */
+async function deriveSprite(
+  atlasPath: string,
+  raw: { columns: number; frames: number; frameWidth: number },
+  step: number,
+  fit: boolean,
+  frameSize: number,
+  outPath: string,
+): Promise<{ columns: number; rows: number; frames: number; crop: { x: number; y: number; size: number } | null }> {
+  const { data, info } = await sharp(atlasPath).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const size = raw.frameWidth;
+  const picks = Array.from({ length: Math.floor((raw.frames - 1) / step) + 1 }, (_, index) => index * step);
+  const origin = (frame: number) => [(frame % raw.columns) * size, Math.floor(frame / raw.columns) * size] as const;
+  let crop: { x: number; y: number; size: number } | null = null;
+  if (fit) {
+    let minX = size, minY = size, maxX = -1, maxY = -1;
+    for (const frame of picks) {
+      const [ox, oy] = origin(frame);
+      for (let y = 0; y < size; y++) {
+        const row = (oy + y) * info.width;
+        for (let x = 0; x < size; x++) {
+          if (data[(row + ox + x) * 4 + 3]! < ALPHA_THRESHOLD) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX >= 0) {
+      const extent = Math.max(maxX - minX + 1, maxY - minY + 1);
+      const side = Math.min(size, extent + 2 * Math.max(2, Math.round(extent * 0.06)));
+      const clamp = (value: number) => Math.min(size - side, Math.max(0, Math.round(value)));
+      crop = { x: clamp((minX + maxX + 1) / 2 - side / 2), y: clamp((minY + maxY + 1) / 2 - side / 2), size: side };
+    }
+  }
+  const region = crop ?? { x: 0, y: 0, size };
+  const columns = Math.ceil(Math.sqrt(picks.length));
+  const rows = Math.ceil(picks.length / columns);
+  const source = { raw: { width: info.width, height: info.height, channels: 4 as const } };
+  const tiles = await Promise.all(
+    picks.map(async (frame, index) => {
+      const [ox, oy] = origin(frame);
+      const input = await sharp(data, source)
+        .extract({ left: ox + region.x, top: oy + region.y, width: region.size, height: region.size })
+        .resize(frameSize, frameSize, { kernel: "lanczos3" })
+        .png()
+        .toBuffer();
+      return { input, left: (index % columns) * frameSize, top: Math.floor(index / columns) * frameSize };
+    }),
+  );
+  await sharp({ create: { width: columns * frameSize, height: rows * frameSize, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite(tiles)
+    .png()
+    .toFile(outPath);
+  return { columns, rows, frames: picks.length, crop };
+}
+
 function canonicalRequest(request: OpenEmberRequest) {
   return {
     preset: request.preset,
@@ -489,10 +587,23 @@ function canonicalRequest(request: OpenEmberRequest) {
     outputs: [...new Set(request.outputs)].sort(),
     frames: { start: request.frames.start, end: request.frames.end },
     resolution: request.resolution,
-    flipbookFrameSize: request.outputs.includes("flipbook") ? request.flipbookFrameSize : null,
+    flipbook: request.outputs.includes("flipbook")
+      ? { frameSize: request.flipbookFrameSize, step: request.flipbookStep, fit: request.flipbookFit }
+      : null,
     stillSize: request.outputs.includes("still") ? { width: request.stillSize.width, height: request.stillSize.height } : null,
+    stillFrame: request.outputs.includes("still") || request.outputs.includes("vdb") ? request.stillFrame : null,
     backend: request.backend,
   };
+}
+
+/** Removes work directories a killed server left behind. A live job's directory is younger than the cutoff. */
+async function pruneStaleScratch(root: string): Promise<void> {
+  const cutoff = Date.now() - STALE_SCRATCH_MS;
+  for (const name of await readdir(root).catch(() => [] as string[])) {
+    if (!name.startsWith(".tmp-")) continue;
+    const info = await lstat(join(root, name)).catch(() => undefined);
+    if (info?.isDirectory() && info.mtimeMs < cutoff) await rm(join(root, name), { recursive: true, force: true });
+  }
 }
 
 function inside(root: string, target: string): boolean {
@@ -505,7 +616,6 @@ export class OpenEmber {
   private readonly outputRoot: string;
   private readonly timeoutMs: number;
   private readonly log: (message: string) => void;
-  private readonly inFlight = new Map<string, Promise<OpenEmberResult>>();
   // ponytail: one OpenEmber job at a time per server (GPU and CPU solver both saturate the host); a pool if users need parallel bakes.
   private queue: Promise<unknown> = Promise.resolve();
   private parameters: Promise<OpenEmberPresetListing["parameters"]> | undefined;
@@ -556,7 +666,7 @@ export class OpenEmber {
     this.parameters ??= this.scratch(async (directory) => {
       const report = await this.cli(["params", "--json"], directory);
       const fields = Array.isArray(report.fields) ? (report.fields as Array<Record<string, unknown>>) : [];
-      return fields.map((field) => ({
+      return fields.filter((field) => SETTABLE.has(String(field.name))).map((field) => ({
         name: String(field.name),
         type: String(field.type),
         default: String(field.default),
@@ -611,16 +721,11 @@ export class OpenEmber {
     const key = createHash("sha256")
       .update(JSON.stringify({ contract: OUTPUT_CONTRACT, commit: OPENEMBER_SOURCE.commit, cli: version, request: canonical }))
       .digest("hex");
-    const existing = this.inFlight.get(key);
-    if (existing) return await existing;
+    // Jobs run one at a time, so an identical request queued behind a running one finds its verified output and
+    // reuses it. Each caller keeps its own signal: cancelling one never cancels another.
     const job = this.queue.then(() => this.generateOnce(request, entries, canonical, key, version, options.signal));
     this.queue = job.catch(() => undefined);
-    this.inFlight.set(key, job);
-    try {
-      return await job;
-    } finally {
-      this.inFlight.delete(key);
-    }
+    return await job;
   }
 
   private async generateOnce(
@@ -634,8 +739,9 @@ export class OpenEmber {
     if (signal?.aborted) throw new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller.");
     await mkdir(this.outputRoot, { recursive: true });
     const root = await realpath(this.outputRoot);
+    await pruneStaleScratch(root);
     const final = join(root, `${request.preset}-${key.slice(0, 24)}`);
-    const reused = await this.reuse(root, final, key);
+    const reused = await this.reuse(root, final, key, { replaceFallback: true });
     if (reused) return reused;
 
     const work = join(root, `.tmp-${randomUUID()}`);
@@ -667,6 +773,11 @@ export class OpenEmber {
 
       const res = String(request.resolution);
       const { start, end } = request.frames;
+      const warnings: string[] = [];
+      const renderFields = entries.map(([name]) => name).filter((name) => parameters.find((field) => field.name === name)?.type.startsWith("render"));
+      if (renderFields.length > 0 && (request.outputs.includes("flipbook") || request.outputs.includes("vdb"))) {
+        warnings.push(`Render fields (${renderFields.join(", ")}) change only the still, not the flipbook or the VDB.`);
+      }
       const files: GeneratedFile[] = [];
       const record = async (role: GeneratedFile["role"], name: string, format: GeneratedFile["format"]) => {
         const path = join(final, name);
@@ -678,34 +789,67 @@ export class OpenEmber {
       let vdb: OpenEmberResult["vdb"];
       const simulationReports: CliReport[] = [];
       if (request.outputs.includes("flipbook")) {
-        const size = String(request.flipbookFrameSize);
-        const report = await step("flipbook", ["export", "flipbook", "scene.json", "--range", `${start}-${end}`, "--out", "flipbook", "--size", size, "--res", res, "--json"], true);
+        const derive = request.flipbookFit || request.flipbookStep > 1;
+        const rawSize = request.flipbookFit ? Math.max(FIT_SOURCE_SIZE, request.flipbookFrameSize) : request.flipbookFrameSize;
+        const report = await step("flipbook", ["export", "flipbook", "scene.json", "--range", `${start}-${end}`, "--out", "flipbook", "--size", String(rawSize), "--res", res, "--json"], true);
         simulationReports.push(report);
-        const atlas = await readPngSize(join(work, "flipbook", "flipbook.png"));
+        const atlasPath = join(work, "flipbook", "flipbook.png");
+        const atlas = await readPngSize(atlasPath);
         const sidecar = JSON.parse(await readFile(join(work, "flipbook", "flipbook.json"), "utf8")) as Record<string, unknown>;
-        const columns = Number(sidecar.columns);
-        const rows = Number(sidecar.rows);
-        const frames = Number(sidecar.count);
-        const frameWidth = Number(sidecar.frame_width);
-        const frameHeight = Number(sidecar.frame_height);
-        if (frames !== end - start + 1 || atlas.width !== columns * frameWidth || atlas.height !== rows * frameHeight || frameWidth !== request.flipbookFrameSize) {
+        const raw = {
+          columns: Number(sidecar.columns),
+          rows: Number(sidecar.rows),
+          frames: Number(sidecar.count),
+          frameWidth: Number(sidecar.frame_width),
+          frameHeight: Number(sidecar.frame_height),
+        };
+        if (raw.frames !== end - start + 1 || atlas.width !== raw.columns * raw.frameWidth || atlas.height !== raw.rows * raw.frameHeight || raw.frameWidth !== rawSize || raw.frameHeight !== rawSize) {
           throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", "The flipbook atlas does not match its sidecar grid.");
         }
-        flipbook = {
-          path: await record("flipbook-atlas", join("flipbook", "flipbook.png"), "png"),
-          sidecarPath: await record("flipbook-sidecar", join("flipbook", "flipbook.json"), "json"),
-          columns, rows, frames, frameWidth, frameHeight,
-          width: atlas.width,
-          height: atlas.height,
-          range: [start, end],
+        const rawPath = await record("flipbook-atlas", join("flipbook", "flipbook.png"), "png");
+        const rawSidecar = await record("flipbook-sidecar", join("flipbook", "flipbook.json"), "json");
+        await record("flipbook-manifest", join("flipbook", "manifest.json"), "json");
+        const common = {
+          range: [start, end] as const,
+          step: request.flipbookStep,
+          fitted: request.flipbookFit,
+          raw: { path: rawPath, columns: raw.columns, rows: raw.rows, frames: raw.frames, frameWidth: raw.frameWidth },
           projection: "front view (x across, y up, maximum through z)",
           colour: "white RGB with alpha from density; tint fire or smoke colour in the consumer",
         };
-        await record("flipbook-manifest", join("flipbook", "manifest.json"), "json");
+        if (!derive) {
+          flipbook = {
+            ...common,
+            path: rawPath, sidecarPath: rawSidecar,
+            columns: raw.columns, rows: raw.rows, frames: raw.frames, frameWidth: raw.frameWidth, frameHeight: raw.frameHeight,
+            width: atlas.width, height: atlas.height,
+            crop: null,
+            source: "openember-cli export flipbook, unmodified",
+          };
+        } else {
+          const sprite = await deriveSprite(atlasPath, raw, request.flipbookStep, request.flipbookFit, request.flipbookFrameSize, join(work, "sprite.png"));
+          const rawSha = files.find((file) => file.role === "flipbook-atlas")!.sha256;
+          await writeFile(
+            join(work, "sprite.json"),
+            `${JSON.stringify({ atlas: "sprite.png", columns: sprite.columns, rows: sprite.rows, frames: sprite.frames, frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize, range: [start, end], step: request.flipbookStep, crop: sprite.crop, alphaThreshold: ALPHA_THRESHOLD, sourceAtlas: "flipbook/flipbook.png", sourceSha256: rawSha }, null, 2)}\n`,
+            { flag: "wx" },
+          );
+          flipbook = {
+            ...common,
+            path: await record("sprite", "sprite.png", "png"),
+            sidecarPath: await record("sprite-sidecar", "sprite.json", "json"),
+            columns: sprite.columns, rows: sprite.rows, frames: sprite.frames,
+            frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize,
+            width: sprite.columns * request.flipbookFrameSize, height: sprite.rows * request.flipbookFrameSize,
+            crop: sprite.crop,
+            source: `derived by this MCP from the upstream atlas: every ${request.flipbookStep === 1 ? "" : `${request.flipbookStep}th `}frame${request.flipbookFit ? ", cropped to the union alpha bounds and resized" : ""}`,
+          };
+          if (sprite.crop === null && request.flipbookFit) warnings.push("The flipbook has no visible density, so nothing was cropped.");
+        }
       }
       if (request.outputs.includes("still")) {
         const { width, height } = request.stillSize;
-        const report = await step("still", ["render", "still", "scene.json", "--frame", String(end), "--out", "still.png", "--size", `${width}x${height}`, "--res", res, "--json"], true);
+        const report = await step("still", ["render", "still", "scene.json", "--frame", String(request.stillFrame), "--out", "still.png", "--size", `${width}x${height}`, "--res", res, "--json"], true);
         simulationReports.push(report);
         const size = await readPngSize(join(work, "still.png"));
         if (size.width !== width || size.height !== height) throw new OpenEmberError("OPENEMBER_OUTPUT_INVALID", "The still does not have the requested size.");
@@ -713,20 +857,20 @@ export class OpenEmber {
         still = {
           path: await record("still", "still.png", "png"),
           width, height,
-          frame: end,
+          frame: request.stillFrame,
           renderer,
           background: renderer === "gpu" ? "OpenEmber studio stage (sky, floor, contact shadow); not transparent" : "front-view density projection over a dark background; not transparent",
           renderNote: typeof report.render_note === "string" ? report.render_note : null,
         };
       }
       if (request.outputs.includes("vdb")) {
-        const report = await step("vdb", ["export", "vdb", "scene.json", "--out", "volume.vdb", "--frames", String(end), "--res", res, "--json"], true);
+        const report = await step("vdb", ["export", "vdb", "scene.json", "--out", "volume.vdb", "--frames", String(request.stillFrame), "--res", res, "--json"], true);
         simulationReports.push(report);
         await assertVdb(join(work, "volume.vdb"));
         vdb = {
           path: await record("vdb", "volume.vdb", "vdb"),
           grids: Array.isArray(report.grids) ? report.grids.map(String) : [],
-          frame: end,
+          frame: request.stillFrame,
         };
       }
       const scenePath = await record("scene", "scene.json", "json");
@@ -739,17 +883,17 @@ export class OpenEmber {
       const backend = {
         requested: request.backend,
         solver,
-        fallback: simulationReports.some((report) => report.fallback === true),
+        // OPENEMBER_CPU=1 makes the CLI say "fallback"; for an explicit cpu request it is the requested path, not a fallback.
+        fallback: request.backend === "auto" && simulationReports.some((report) => report.fallback === true),
         device: typeof simulationReports[0]?.device === "string" ? (simulationReports[0].device as string) : null,
         requestedResolution: request.resolution,
         actualResolution: actual,
         notes,
       };
-      const warnings: string[] = [];
       if (actual < request.resolution) warnings.push(`The solver ran at ${actual}^3, not the requested ${request.resolution}^3 (CPU fallback cap).`);
       if (flipbook) warnings.push(LIMITATIONS[0]!);
-      if (still) warnings.push(still.renderer === "gpu" ? LIMITATIONS[1]!.split(". ")[0]! + "." : "The still is a CPU front-view projection, not the GPU raymarched render.");
-      if (vdb) warnings.push(LIMITATIONS[3]!);
+      if (still) warnings.push(still.renderer === "gpu" ? LIMITATIONS[2]!.split(". ")[0]! + "." : "The still is a CPU front-view projection, not the GPU raymarched render.");
+      if (vdb) warnings.push(LIMITATIONS[4]!);
 
       const provenancePath = join(final, "openember-provenance.json");
       const result: OpenEmberResult = {
@@ -791,7 +935,7 @@ export class OpenEmber {
   }
 
   /** Returns a previous output only when its directory, provenance and every file hash verify. */
-  private async reuse(root: string, final: string, key: string): Promise<OpenEmberResult | undefined> {
+  private async reuse(root: string, final: string, key: string, options: { replaceFallback?: boolean } = {}): Promise<OpenEmberResult | undefined> {
     const info = await lstat(final).catch(() => undefined);
     if (!info) return undefined;
     const corrupt = (reason: string) =>
@@ -805,7 +949,9 @@ export class OpenEmber {
     } catch {
       throw corrupt("has no readable openember-provenance.json");
     }
-    if (provenance.key !== key || !provenance.result || provenance.result.directory !== final) throw corrupt("belongs to another request");
+    if (provenance.key !== key || !provenance.result || provenance.result.directory !== final || !Array.isArray(provenance.result.files)) {
+      throw corrupt("belongs to another request or has a malformed openember-provenance.json");
+    }
     for (const file of provenance.result.files) {
       const stats = await lstat(file.path).catch(() => undefined);
       if (!stats?.isFile() || !inside(root, file.path) || !inside(final, file.path) || (await realpath(file.path)) !== file.path) {
@@ -813,6 +959,13 @@ export class OpenEmber {
       }
       const actual = await sha256File(file.path);
       if (actual.sha256 !== file.sha256 || actual.bytes !== file.bytes) throw corrupt(`has a ${file.role} file whose SHA-256 changed`);
+    }
+    // An auto request that fell back to the CPU is not what a later GPU run would make: move it aside and regenerate.
+    if (options.replaceFallback && provenance.result.backend?.requested === "auto" && provenance.result.backend.fallback) {
+      const aside = join(root, `.tmp-${randomUUID()}`);
+      await rename(final, aside);
+      await rm(aside, { recursive: true, force: true });
+      return undefined;
     }
     return { ...provenance.result, alreadyExisted: true };
   }

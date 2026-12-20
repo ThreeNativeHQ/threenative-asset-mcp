@@ -3,6 +3,7 @@ import { lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { OPENEMBER_SOURCE, OpenEmber, OpenEmberError } from "../src/openember/openember.js";
@@ -49,10 +50,24 @@ const candle = {
   frames: { start: 1, end: 16 },
   resolution: 64,
   flipbookFrameSize: 64,
+  flipbookStep: 1,
+  flipbookFit: false,
+  stillFrame: 16,
   stillSize: { width: 256, height: 256 },
   backend: "auto",
   acceptLicense: true,
 } as const;
+
+/** Fraction of pixels with alpha in one square tile of an RGBA atlas. */
+async function tileFill(path: string, tile: number, size: number): Promise<number> {
+  const { data, info } = await sharp(path).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const columns = info.width / size;
+  const ox = (tile % columns) * size;
+  const oy = Math.floor(tile / columns) * size;
+  let filled = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (data[((oy + y) * info.width + ox + x) * 4 + 3]! >= 8) filled++;
+  return filled / (size * size);
+}
 
 describe("OpenEmber presets and parameters", () => {
   it("lists every pinned preset with its real values, the parameter table and the backend", async () => {
@@ -139,6 +154,50 @@ describe("OpenEmber generation", () => {
     expect(atlas).not.toContain("candle");
   });
 
+  it("derives a subject-fitted, strided sprite sheet beside the untouched upstream atlas", async () => {
+    const { engine, fake } = await setup();
+    const result = await engine.generate({ ...candle, outputs: ["flipbook"], frames: { start: 1, end: 64 }, flipbookStep: 4, flipbookFit: true });
+    expect((await calls(fake)).map((call) => call.argv)).toContainEqual([
+      "export", "flipbook", "scene.json", "--range", "1-64", "--out", "flipbook", "--size", "256", "--res", "64", "--json",
+    ]);
+    const flipbook = result.flipbook!;
+    expect(flipbook).toMatchObject({ frames: 16, step: 4, columns: 4, rows: 4, frameWidth: 64, width: 256, height: 256, fitted: true });
+    expect(flipbook.path.endsWith("sprite.png")).toBe(true);
+    expect(flipbook.raw).toMatchObject({ frames: 64, frameWidth: 256, columns: 8 });
+    expect(flipbook.crop!.size).toBeLessThan(256);
+    const raw = result.files.find((file) => file.role === "flipbook-atlas")!;
+    expect(sha256(await readFile(raw.path))).toBe(raw.sha256);
+    const sidecar = JSON.parse(await readFile(flipbook.sidecarPath, "utf8"));
+    expect(sidecar).toMatchObject({ frames: 16, step: 4, sourceSha256: raw.sha256, crop: flipbook.crop });
+    // The subject fills far more of each fitted frame, and frame order survives the stride.
+    expect(await tileFill(flipbook.path, 0, 64)).toBeGreaterThan(4 * (await tileFill(raw.path, 0, 256)));
+    expect(await tileFill(flipbook.path, 15, 64)).toBeGreaterThan(await tileFill(flipbook.path, 0, 64));
+  });
+
+  it("renders the still and the VDB at stillFrame, independent of the sprite range", async () => {
+    const { engine, fake } = await setup();
+    const result = await engine.generate({ ...candle, outputs: ["still", "vdb"], frames: { start: 1, end: 128 }, stillFrame: 40 });
+    expect(result.still).toMatchObject({ frame: 40 });
+    expect(result.vdb).toMatchObject({ frame: 40 });
+    const argv = (await calls(fake)).map((call) => call.argv);
+    expect(argv).toContainEqual(["render", "still", "scene.json", "--frame", "40", "--out", "still.png", "--size", "256x256", "--res", "64", "--json"]);
+    expect(argv).toContainEqual(["export", "vdb", "scene.json", "--out", "volume.vdb", "--frames", "40", "--res", "64", "--json"]);
+  });
+
+  it("returns the upstream atlas itself when neither fit nor stride is asked", async () => {
+    const { engine } = await setup();
+    const result = await engine.generate({ ...candle, outputs: ["flipbook"] });
+    expect(result.flipbook).toMatchObject({ fitted: false, step: 1, crop: null });
+    expect(result.flipbook!.path.endsWith(join("flipbook", "flipbook.png"))).toBe(true);
+    expect(result.files.some((file) => file.role === "sprite")).toBe(false);
+  });
+
+  it("warns that render fields change only the still", async () => {
+    const { engine } = await setup();
+    const result = await engine.generate({ ...candle, outputs: ["flipbook"], params: { emission: 3 } });
+    expect(result.warnings.join(" ")).toMatch(/emission.*only the still/);
+  });
+
   it("refuses a cached output whose bytes no longer match the recorded hash", async () => {
     const { engine } = await setup();
     const first = await engine.generate(candle);
@@ -161,13 +220,48 @@ describe("OpenEmber generation", () => {
     const { engine, fake } = await setup();
     const [a, b] = await Promise.all([engine.generate(candle), engine.generate(candle)]);
     expect(a.directory).toBe(b.directory);
+    expect([a.alreadyExisted, b.alreadyExisted].sort()).toEqual([false, true]);
     expect((await calls(fake)).filter((call) => call.argv[1] === "apply")).toHaveLength(1);
+  });
+
+  it("keeps a concurrent identical request alive when the first caller cancels", async () => {
+    const { engine, outputRoot } = await setup({ sleepMs: 1_500 });
+    const first = new AbortController();
+    const cancelled = engine.generate({ ...candle, outputs: ["still"] }, { signal: first.signal });
+    const kept = engine.generate({ ...candle, outputs: ["still"] }, { signal: new AbortController().signal });
+    setTimeout(() => first.abort(), 200);
+    await expect(cancelled).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    const result = await kept;
+    expect(result.alreadyExisted).toBe(false);
+    expect(await readdir(outputRoot)).toEqual([result.directory.slice(outputRoot.length + 1)]);
+  });
+
+  it("regenerates an auto result that fell back to the CPU instead of reusing it", async () => {
+    const { engine, fake } = await setup();
+    const first = await engine.generate({ ...candle, outputs: ["still"] });
+    const provenancePath = first.provenancePath;
+    const provenance = JSON.parse(await readFile(provenancePath, "utf8"));
+    provenance.result.backend.fallback = true;
+    await writeFile(provenancePath, JSON.stringify(provenance));
+    const before = (await calls(fake)).length;
+    const again = await engine.generate({ ...candle, outputs: ["still"] });
+    expect(again).toMatchObject({ alreadyExisted: false, directory: first.directory });
+    expect((await calls(fake)).length).toBeGreaterThan(before);
+    expect(JSON.parse(await readFile(provenancePath, "utf8")).result.backend.fallback).toBe(false);
+  });
+
+  it("offers only the parameters the pinned set command accepts", async () => {
+    const { engine } = await setup();
+    const names = (await engine.listPresets()).parameters.map((field) => field.name);
+    expect(names).not.toContain("burner_holes");
+    await expect(engine.generate({ ...candle, params: { burner_holes: 2 } })).rejects.toMatchObject({ code: "OPENEMBER_INVALID_PARAMETER" });
   });
 
   it("reports the CPU fallback, its capped resolution and the projection renderer honestly", async () => {
     const { engine, fake } = await setup();
     const result = await engine.generate({ ...candle, backend: "cpu" });
-    expect(result.backend).toMatchObject({ solver: "cpu", fallback: true, requestedResolution: 64, actualResolution: 32 });
+    // An explicit cpu request is not a fallback, even though the CLI labels every OPENEMBER_CPU=1 run that way.
+    expect(result.backend).toMatchObject({ requested: "cpu", solver: "cpu", fallback: false, requestedResolution: 64, actualResolution: 32 });
     expect(result.still).toMatchObject({ renderer: "cpu-projection" });
     expect(result.still?.background).toMatch(/dark/i);
     expect(result.warnings.join(" ")).toMatch(/32\^3/);
@@ -268,6 +362,8 @@ describe("OpenEmber MCP tools", () => {
       { ...candle, stillSize: { width: 8000, height: 10 } },
       { ...candle, outputs: [] },
       { ...candle, outputs: ["gif"] },
+      { ...candle, flipbookStep: 9 },
+      { ...candle, frames: { start: 1, end: 240 }, flipbookStep: 1 },
     ]) {
       const result = await handler(bad as never);
       expect(result, JSON.stringify(bad)).toMatchObject({ isError: true });
@@ -295,5 +391,31 @@ describe("OpenEmber MCP tools", () => {
       downloadTool: "openember_generate",
       licenseTags: ["mit"],
     });
+  });
+});
+
+// Runs only against a real pinned openember-cli: THREENATIVE_OPENEMBER_LIVE_CLI=/abs/path/openember-cli.
+describe.skipIf(!process.env.THREENATIVE_OPENEMBER_LIVE_CLI)("OpenEmber against the real pinned CLI", () => {
+  it("sets and reads back every offered parameter, and derives a fitted sprite", async () => {
+    const outputRoot = await mkdtemp(join(tmpdir(), "openember-live-"));
+    cleanups.push(() => rm(outputRoot, { recursive: true, force: true }));
+    const engine = new OpenEmber({
+      environment: { PATH: process.env.PATH, THREENATIVE_OPENEMBER_CLI_PATH: process.env.THREENATIVE_OPENEMBER_LIVE_CLI, THREENATIVE_TOOLCHAIN_AUTOINSTALL: "0" },
+      outputRoot,
+    });
+    const listed = await engine.listPresets();
+    expect(listed.presets.map((preset) => preset.name)).toEqual(["plume", "explosion", "candle", "chimney"]);
+    const params = Object.fromEntries(
+      listed.parameters.map((field) => [
+        field.name,
+        field.type === "bool" ? true : field.type === "[f32; 3]" ? (field.default.split(",").map(Number) as [number, number, number]) : Number(field.default),
+      ]),
+    );
+    const result = await engine.generate({
+      ...candle, preset: "plume", params, outputs: ["flipbook"], frames: { start: 1, end: 16 }, resolution: 16,
+      flipbookFrameSize: 32, flipbookStep: 2, flipbookFit: true, backend: "cpu",
+    });
+    expect(Object.keys(result.appliedParams).sort()).toEqual(Object.keys(params).sort());
+    expect(result.flipbook).toMatchObject({ frames: 8, fitted: true, step: 2 });
   });
 });
