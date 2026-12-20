@@ -374,7 +374,7 @@ not bundle OpenEmber, its desktop app or its own MCP server.
   - `sprite.png` and `sprite.json` — the sprite sheet this MCP derives from the upstream atlas: every
     `flipbookStep`th step (default 2) of `frames` (default 1–128), each frame cropped to one square around the
     subject's union alpha bounds (`flipbookFit`, default on) and resized to `flipbookFrameSize`. `sprite.json` records
-    `columns`, `rows`, `frames`, the step, `secondsPerFrame` (`dt` × step, for playback speed), the crop and the
+    `columns`, `rows`, `frames`, the step, `secondsPerFrame` (`dt` × step, for playback speed), `frameRects` (per-frame pixel rects and durations), the crop and the
     SHA-256 of its source atlas. With `flipbookStep: 1` and
     `flipbookFit: false` the result points at the upstream atlas itself and no sprite is written.
   - `flipbook/flipbook.png`, `flipbook.json`, `manifest.json` — the unmodified upstream `export flipbook` output for
@@ -402,16 +402,21 @@ Limitations, as measured on 2026-12-20:
 - Small presets such as `candle` cover only a few voxels, so a fitted frame is soft. A flat edge where the subject
   meets the top or bottom of a frame is the simulation box (the emitter sits on the floor, a rising explosion
   reaches the ceiling), not the crop. Late explosion frames fade to faint haze, and the candle grows without
-  flickering: both are the upstream simulation. `buoyancy: 1.5` on `explosion` pressed the fireball flat against the
-  ceiling. The candle sheet is a start-up ramp, not a loop.
+  flickering: both are the upstream simulation. On `explosion`, `buoyancy: 1.5`, and `vorticity: 1.4` with
+  `turbulence: 0.3`, pressed the fireball flat against the ceiling. The candle sheet is a start-up ramp, not a loop.
+  Three blind visual reviews rated most stills and every sheet WEAK. This output is experimental, not a passed
+  visual-quality gate.
 - A GPU still is a raymarched render on OpenEmber's studio stage (sky, floor and contact shadow), not a transparent
   sprite. Its camera aims at the grid centre: the candle stays small, and `zoom: 0.3` moved it out of frame. With no
   GPU, or with `backend: "cpu"`, the solver caps at 32³ and the still is a front-view projection.
-- The sprite sheet has the same `columns`, `rows` and `frames` fields as the Unity Labs flipbook entries in
-  `asset_search`. No ThreeNative runtime playback of it was tested here.
+- `sprite.json` `frameRects` is the `frames` input of `SpriteAnimator3D` (`@threenative/core`): pass it with the
+  `sprite.png` texture unchanged. Verified on 2026-12-20 with `@threenative/core` 0.3.43 in Chromium WebGL: 64
+  distinct frames played, with alpha. The upstream atlas in `flipbook/` (the `flipbookStep: 1`, `flipbookFit: false`
+  case) has no `frameRects`; build them from its `flipbook.json` columns and frame size.
 - ThreeNative has no VDB runtime consumer. Use the VDB in Blender or Houdini.
-- `.ember` node projects, GIF/MP4/EXR export and the desktop app are not exposed. A first-use build blocks the call
-  for the cargo build and ignores cancellation. Only Linux with an NVIDIA GPU (Vulkan) and the forced CPU path were
+- `.ember` node projects, GIF/MP4/EXR export and the desktop app are not exposed. A first-use cargo build takes
+  minutes. Callers share it: a cancelled caller stops waiting at once, and the build (cargo and the compilers it
+  started) stops when no caller is left waiting. Only Linux with an NVIDIA GPU (Vulkan) and the forced CPU path were
   tested.
 
 The CLI comes from `THREENATIVE_OPENEMBER_CLI_PATH` (absolute path to an `openember-cli` that reports 0.25.0), else the

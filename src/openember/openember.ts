@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { constants } from "node:fs";
+import { constants, readdirSync, readFileSync } from "node:fs";
 import { access, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -66,7 +66,7 @@ const LICENSE = Object.freeze({
 });
 
 /** Bumped whenever the files, argv or labels a request produces change, so old outputs stop matching. */
-const OUTPUT_CONTRACT = 3;
+const OUTPUT_CONTRACT = 4;
 
 /** Cost ceilings this MCP adds on top of the CLI's own validation. The CLI accepts any u32 for these. */
 const PARAMETER_LIMITS: Record<string, { min: number; max: number }> = {
@@ -140,6 +140,23 @@ export interface OpenEmberOptions {
   /** Per CLI command. */
   readonly timeoutMs?: number;
   readonly log?: (message: string) => void;
+  /** Builds the CLI when no cached one exists. Defaults to the pinned cargo build; tests replace it to control cold starts. */
+  readonly provision?: Provisioner;
+}
+
+export type Provisioner = (environment: NodeJS.ProcessEnv, log: (message: string) => void, signal: AbortSignal) => Promise<string>;
+
+const cancelled = () => new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller.");
+
+/** Waits for shared work without owning it: the caller's abort rejects this wait only, never the work. */
+function abortable<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(cancelled());
+  return new Promise<T>((resolvePromise, reject) => {
+    const onAbort = () => reject(cancelled());
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(resolvePromise, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 interface CliReport {
@@ -238,11 +255,11 @@ export interface OpenEmberPresetListing {
 
 const LIMITATIONS = [
   "The flipbook comes from OpenEmber's front-view density projection: white RGB with alpha from density, one frame per simulation step (dt, 1/60 s by default). Fire colour is not in it, so tint it in the consumer or use the still or the VDB temperature grid. Render fields (exposure, smoke_sigma, emission, fire_threshold, zoom) change only the still.",
-  "By default the sprite sheet keeps every 2nd step of steps 1-128 and crops every frame to the subject's union alpha bounds (flipbookStep, flipbookFit). The untouched upstream atlas stays in flipbook/ beside it. Small presets such as candle still upscale from few voxels and look soft. A flat edge where the subject meets the top or bottom of a frame is the simulation box (emitter at the floor, rising volume at the ceiling), not the crop.",
+  "By default the sprite sheet keeps every 2nd step of steps 1-128 and crops every frame to the subject's union alpha bounds (flipbookStep, flipbookFit). The untouched upstream atlas stays in flipbook/ beside it. Small presets such as candle still upscale from few voxels and look soft. A flat edge where the subject meets the top or bottom of a frame is the simulation box (emitter at the floor, rising volume at the ceiling), not the crop. Raising buoyancy, vorticity or turbulence on explosion presses the fireball flat against the ceiling (measured with buoyancy 1.5, and with vorticity 1.4 plus turbulence 0.3).",
   "A GPU still is a raymarched render on OpenEmber's studio stage (sky, floor and contact shadow), not a transparent sprite, from a fixed camera aimed at the grid centre: the candle stays small, and zoom 0.3 moved it out of frame. Without a GPU, or with backend cpu, the still is the front-view density projection over a dark background.",
   "The CPU solver caps the grid at 32^3; the result reports the resolution actually used. An auto request that fell back to the CPU is regenerated on the next call instead of being reused.",
   "The VDB holds float density and temperature grids for Blender or Houdini. ThreeNative has no VDB runtime consumer.",
-  "Versioned .ember node projects, GIF/MP4/EXR export and the desktop app are not exposed. A first-use build blocks the call for the cargo build and ignores cancellation.",
+  "Versioned .ember node projects, GIF/MP4/EXR export and the desktop app are not exposed. A first-use cargo build takes minutes; a cancelled caller stops waiting at once, and the build stops when no caller waits for it.",
 ];
 
 function outputRootFrom(options: OpenEmberOptions, environment: NodeJS.ProcessEnv): string {
@@ -268,32 +285,86 @@ interface RunResult {
   readonly stderr: string;
 }
 
+/** Every descendant of a process, read from /proc on Linux (each thread keeps its own children list). */
+function descendants(pid: number): number[] {
+  const found: number[] = [];
+  const visit = (parent: number) => {
+    let tasks: string[] = [];
+    try {
+      tasks = readdirSync(`/proc/${parent}/task`);
+    } catch {
+      return;
+    }
+    for (const task of tasks) {
+      let children = "";
+      try {
+        children = readFileSync(`/proc/${parent}/task/${task}/children`, "utf8");
+      } catch {
+        continue;
+      }
+      for (const child of children.split(" ").filter(Boolean).map(Number)) {
+        found.push(child);
+        visit(child);
+      }
+    }
+  };
+  visit(pid);
+  return found;
+}
+
+/**
+ * Stops a build command and everything it started. A process group is not enough: some hosts leave a detached
+ * child in the parent's group. The root is paused first so it cannot start more while its tree is read.
+ * ponytail: /proc walk on Linux only; elsewhere the group kill or the root alone, add pgrep -P if macOS builds matter.
+ */
+function killTree(pid: number): void {
+  const signal = (target: number, name: NodeJS.Signals) => {
+    try {
+      process.kill(target, name);
+    } catch {
+      // already gone
+    }
+  };
+  signal(pid, "SIGSTOP");
+  const tree = [pid, ...descendants(pid)];
+  signal(-pid, "SIGKILL");
+  for (const target of tree) signal(target, "SIGKILL");
+}
+
 /** execFile with an argv array (never a shell), a hard timeout, an output cap and caller cancellation. */
-function run(
+export function run(
   executable: string,
   args: readonly string[],
-  options: { cwd?: string; timeoutMs: number; environment: NodeJS.ProcessEnv; signal?: AbortSignal; maxOutputBytes?: number },
+  options: { cwd?: string; timeoutMs: number; environment: NodeJS.ProcessEnv; signal?: AbortSignal; maxOutputBytes?: number; group?: boolean },
 ): Promise<RunResult> {
+  // A group run (cargo) gets its own process group, so a timeout or an abort also stops the compilers it started.
+  const group = options.group === true && process.platform !== "win32";
+  let killedGroup: "timeout" | "abort" | undefined;
   return new Promise((resolvePromise, reject) => {
-    execFile(
+    const child = execFile(
       executable,
       [...args],
       {
         ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-        timeout: options.timeoutMs,
         killSignal: "SIGKILL",
         maxBuffer: options.maxOutputBytes ?? 4 * 1024 * 1024,
         windowsHide: true,
         shell: false,
         env: options.environment,
         encoding: "utf8",
-        ...(options.signal ? { signal: options.signal } : {}),
+        ...(group ? { detached: true } : { timeout: options.timeoutMs, ...(options.signal ? { signal: options.signal } : {}) }),
       },
       (error, stdout, stderr) => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+        if (killedGroup === "abort") return reject(cancelled());
+        if (killedGroup === "timeout") {
+          return reject(new OpenEmberError("OPENEMBER_TIMEOUT", `${executable} exceeded its ${options.timeoutMs} ms budget and was stopped.`, true));
+        }
         if (!error) return resolvePromise({ code: 0, stdout, stderr });
         const failure = error as NodeJS.ErrnoException & { killed?: boolean; code?: unknown };
         if (failure.name === "AbortError" || options.signal?.aborted) {
-          return reject(new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller."));
+          return reject(cancelled());
         }
         if (failure.killed) {
           return reject(
@@ -309,6 +380,16 @@ function run(
         resolvePromise({ code: typeof failure.code === "number" ? failure.code : 1, stdout, stderr });
       },
     );
+    const killGroup = (why: "timeout" | "abort") => {
+      killedGroup ??= why;
+      if (child.pid !== undefined) killTree(child.pid);
+    };
+    const onAbort = () => killGroup("abort");
+    const timer = group ? setTimeout(() => killGroup("timeout"), options.timeoutMs) : undefined;
+    if (group && options.signal) {
+      if (options.signal.aborted) onAbort();
+      else options.signal.addEventListener("abort", onAbort, { once: true });
+    }
   });
 }
 
@@ -333,14 +414,18 @@ const PREREQUISITE =
   `Set THREENATIVE_OPENEMBER_CLI_PATH to an openember-cli ${OPENEMBER_SOURCE.version} built from ${OPENEMBER_SOURCE.repository} at ${OPENEMBER_SOURCE.commit}, ` +
   `or install a user-level Rust toolchain ${OPENEMBER_SOURCE.minimumRust.join(".")}+ (rustup, no root) so the MCP can build the pinned CLI into its toolchain cache on first use.`;
 
-let provisioning: Promise<string> | undefined;
+/** One build per toolchain cache, shared by every waiting caller and aborted when the last one stops waiting. */
+const builds = new Map<string, { controller: AbortController; waiters: number; promise: Promise<string> }>();
 
 /** Builds the pinned CLI from the hash-pinned source archive with the host's cargo. Nothing is installed globally. */
-async function provision(environment: NodeJS.ProcessEnv, log: (message: string) => void): Promise<string> {
+const provision: Provisioner = async (environment, log, signal) => {
   const cache = join(toolchainCacheDir(environment), `openember-${OPENEMBER_SOURCE.commit.slice(0, 12)}`);
   const executable = join(cache, "bin", process.platform === "win32" ? "openember-cli.exe" : "openember-cli");
   const rust = rustEnvironment(environment);
-  const rustc = await run("rustc", ["--version"], { timeoutMs: 30_000, environment: rust }).catch(() => undefined);
+  const rustc = await run("rustc", ["--version"], { timeoutMs: 30_000, environment: rust, signal }).catch((error: unknown) => {
+    if (signal.aborted) throw error;
+    return undefined;
+  });
   const match = /rustc (\d+)\.(\d+)/.exec(rustc?.stdout ?? "");
   const [major, minor] = OPENEMBER_SOURCE.minimumRust;
   if (!match || Number(match[1]) < major || (Number(match[1]) === major && Number(match[2]) < minor)) {
@@ -361,7 +446,7 @@ async function provision(environment: NodeJS.ProcessEnv, log: (message: string) 
     log(`Downloading OpenEmber ${OPENEMBER_SOURCE.version} source (${OPENEMBER_SOURCE.commit.slice(0, 12)})…`);
     const response = await fetch(OPENEMBER_SOURCE.archiveUrl, {
       headers: { "user-agent": "threenative-asset-mcp" },
-      signal: AbortSignal.timeout(600_000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(600_000)]),
     });
     if (!response.ok || !response.body) {
       throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `Downloading the OpenEmber source failed with HTTP ${response.status}.`, true);
@@ -370,6 +455,7 @@ async function provision(environment: NodeJS.ProcessEnv, log: (message: string) 
     const chunks: Buffer[] = [];
     let received = 0;
     for await (const chunk of response.body) {
+      if (signal.aborted) throw cancelled();
       received += chunk.byteLength;
       if (received > OPENEMBER_SOURCE.archiveMaxBytes) throw new OpenEmberError("OPENEMBER_BUILD_FAILED", "The OpenEmber source archive is larger than expected.");
       chunks.push(Buffer.from(chunk));
@@ -381,32 +467,35 @@ async function provision(environment: NodeJS.ProcessEnv, log: (message: string) 
     }
     const archivePath = join(work, "source.tar.gz");
     await writeFile(archivePath, archive);
-    const untar = await run("tar", ["xzf", archivePath, "-C", work], { timeoutMs: 300_000, environment: childEnvironment(environment) });
+    const untar = await run("tar", ["xzf", archivePath, "-C", work], { timeoutMs: 300_000, environment: childEnvironment(environment), signal });
     if (untar.code !== 0) throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `Extracting the OpenEmber source failed (tar exit ${untar.code}).`);
     const source = join(work, `openember-${OPENEMBER_SOURCE.commit}`);
     log("Building openember-cli with cargo (one time, a few minutes)…");
     const build = await run(
       "cargo",
       ["build", "--release", "--locked", "-p", "openember-cli", "--manifest-path", join(source, "Cargo.toml")],
-      { cwd: source, timeoutMs: 1_800_000, maxOutputBytes: 64 * 1024 * 1024, environment: { ...rust, CARGO_TARGET_DIR: join(work, "target") } },
+      { cwd: source, timeoutMs: 1_800_000, maxOutputBytes: 64 * 1024 * 1024, environment: { ...rust, CARGO_TARGET_DIR: join(work, "target") }, signal, group: true },
     );
     const built = join(work, "target", "release", process.platform === "win32" ? "openember-cli.exe" : "openember-cli");
     if (build.code !== 0 || !(await isExecutableFile(built))) {
       throw new OpenEmberError("OPENEMBER_BUILD_FAILED", `cargo build of openember-cli failed: ${build.stderr.trim().split("\n").slice(-3).join(" | ")}`);
     }
+    if (signal.aborted) throw cancelled();
     await publishExecutable(built, executable, async (candidate) => (await cliVersion(candidate)) !== undefined);
     log(`Installed openember-cli at ${executable}`);
     return executable;
   } finally {
     await rm(work, { recursive: true, force: true });
   }
-}
+};
 
 /** The pinned CLI: the explicit override, the toolchain cache, or a one-time build when auto-install is allowed. */
 export async function ensureOpenEmberCli(
   environment: NodeJS.ProcessEnv = process.env,
   log: (message: string) => void = () => {},
+  options: { signal?: AbortSignal; provision?: Provisioner } = {},
 ): Promise<{ path: string; version: string }> {
+  if (options.signal?.aborted) throw cancelled();
   const override = environment.THREENATIVE_OPENEMBER_CLI_PATH?.trim();
   if (override) {
     if (!isAbsolute(override)) {
@@ -432,11 +521,30 @@ export async function ensureOpenEmberCli(
   if (!autoInstallEnabled(environment)) {
     throw new OpenEmberError("OPENEMBER_CLI_NOT_FOUND", `openember-cli was not found and THREENATIVE_TOOLCHAIN_AUTOINSTALL is off. ${PREREQUISITE}`);
   }
-  provisioning ??= provision(environment, log).finally(() => {
-    provisioning = undefined;
-  });
-  const path = await provisioning;
-  return { path, version: VERSION_LINE };
+  // The build belongs to its waiters, not to the caller that started it: one caller's cancel only ends its own wait,
+  // and the build is aborted (children killed, work directory removed) when no caller is left waiting.
+  let build = builds.get(cached);
+  if (!build) {
+    const controller = new AbortController();
+    const entry = { controller, waiters: 0, promise: Promise.resolve("") };
+    entry.promise = (options.provision ?? provision)(environment, log, controller.signal).finally(() => {
+      if (builds.get(cached) === entry) builds.delete(cached);
+    });
+    entry.promise.catch(() => undefined);
+    builds.set(cached, entry);
+    build = entry;
+  }
+  build.waiters += 1;
+  try {
+    const path = await abortable(build.promise, options.signal);
+    return { path, version: VERSION_LINE };
+  } finally {
+    build.waiters -= 1;
+    if (build.waiters === 0 && builds.get(cached) === build) {
+      builds.delete(cached);
+      build.controller.abort();
+    }
+  }
 }
 
 function parseReport(result: RunResult, label: string): CliReport {
@@ -663,21 +771,21 @@ export class OpenEmber {
   // ponytail: one OpenEmber job at a time per server (GPU and CPU solver both saturate the host); a pool if users need parallel bakes.
   private queue: Promise<unknown> = Promise.resolve();
   private parameters: Promise<OpenEmberPresetListing["parameters"]> | undefined;
-  private resolved: Promise<{ path: string; version: string }> | undefined;
+  private resolved: { path: string; version: string } | undefined;
+  private readonly provision: Provisioner | undefined;
 
   constructor(options: OpenEmberOptions = {}) {
     this.environment = options.environment ?? process.env;
     this.outputRoot = outputRootFrom(options, this.environment);
     this.timeoutMs = options.timeoutMs ?? 300_000;
     this.log = options.log ?? (() => {});
+    this.provision = options.provision;
   }
 
-  /** Resolved once per server; a failure is not remembered, so installing the CLI later needs no restart. */
-  private executable(): Promise<{ path: string; version: string }> {
-    this.resolved ??= ensureOpenEmberCli(this.environment, this.log).catch((error: unknown) => {
-      this.resolved = undefined;
-      throw error;
-    });
+  /** Resolved once per server; a failure or a cancel is not remembered, so installing the CLI later needs no restart. */
+  private async executable(signal?: AbortSignal): Promise<{ path: string; version: string }> {
+    if (this.resolved) return this.resolved;
+    this.resolved = await ensureOpenEmberCli(this.environment, this.log, { ...(signal ? { signal } : {}), ...(this.provision ? { provision: this.provision } : {}) });
     return this.resolved;
   }
 
@@ -724,19 +832,21 @@ export class OpenEmber {
     return this.parameters;
   }
 
-  async listPresets(): Promise<OpenEmberPresetListing> {
-    const { path, version } = await this.executable();
-    const parameters = await this.parameterTable();
+  async listPresets(options: { signal?: AbortSignal } = {}): Promise<OpenEmberPresetListing> {
+    const signal = options.signal;
+    const { path, version } = await this.executable(signal);
+    const parameters = await abortable(this.parameterTable(), signal);
+    const cli = (args: readonly string[], directory: string) => this.cli(args, directory, signal ? { signal } : {});
     return await this.scratch(async (directory) => {
-      const doctor = await this.cli(["doctor", "--json"], directory);
-      const listed = await this.cli(["preset", "list", "--json"], directory);
+      const doctor = await cli(["doctor", "--json"], directory);
+      const listed = await cli(["preset", "list", "--json"], directory);
       const names = Array.isArray(listed.presets) ? listed.presets.map(String) : [];
       if (names.join() !== OPENEMBER_PRESETS.join()) {
         throw new OpenEmberError("OPENEMBER_CLI_UNUSABLE", `openember-cli lists presets ${names.join(", ")}, not the pinned ${OPENEMBER_PRESETS.join(", ")}.`);
       }
       const presets = [];
       for (const name of OPENEMBER_PRESETS) {
-        await this.cli(["preset", "apply", name, "--out", `${name}.json`, "--json"], directory);
+        await cli(["preset", "apply", name, "--out", `${name}.json`, "--json"], directory);
         const scene = JSON.parse(await readFile(join(directory, `${name}.json`), "utf8")) as { sim?: Record<string, unknown>; render?: Record<string, unknown> };
         presets.push({ name, sim: scene.sim ?? {}, render: scene.render ?? {} });
       }
@@ -760,8 +870,9 @@ export class OpenEmber {
 
   async generate(request: OpenEmberRequest, options: { signal?: AbortSignal } = {}): Promise<OpenEmberResult> {
     validateRequest(request);
-    const { version } = await this.executable();
-    const entries = validateParams(request.params, await this.parameterTable());
+    // Cancellation covers the cold start too: a cancelled caller stops waiting for the shared build or table.
+    const { version } = await this.executable(options.signal);
+    const entries = validateParams(request.params, await abortable(this.parameterTable(), options.signal));
     const canonical = canonicalRequest(request);
     const key = createHash("sha256")
       .update(JSON.stringify({ contract: OUTPUT_CONTRACT, commit: OPENEMBER_SOURCE.commit, cli: version, request: canonical }))
@@ -779,7 +890,7 @@ export class OpenEmber {
     // A caller still waiting in the queue is released at once; a running job stops its child and cleans up first.
     return await new Promise<OpenEmberResult>((resolvePromise, reject) => {
       const onAbort = () => {
-        if (!started) reject(new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller."));
+        if (!started) reject(cancelled());
       };
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) onAbort();
@@ -795,7 +906,7 @@ export class OpenEmber {
     version: string,
     signal: AbortSignal | undefined,
   ): Promise<OpenEmberResult> {
-    if (signal?.aborted) throw new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller.");
+    if (signal?.aborted) throw cancelled();
     await mkdir(this.outputRoot, { recursive: true });
     const root = await realpath(this.outputRoot);
     await pruneStaleScratch(root);
@@ -892,7 +1003,7 @@ export class OpenEmber {
           const rawSha = files.find((file) => file.role === "flipbook-atlas")!.sha256;
           await writeFile(
             join(work, "sprite.json"),
-            `${JSON.stringify({ atlas: "sprite.png", columns: sprite.columns, rows: sprite.rows, frames: sprite.frames, frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize, range: [start, end], step: request.flipbookStep, secondsPerFrame: dt * request.flipbookStep, crop: sprite.crop, alphaThreshold: ALPHA_THRESHOLD, sourceAtlas: "flipbook/flipbook.png", sourceSha256: rawSha }, null, 2)}\n`,
+            `${JSON.stringify({ atlas: "sprite.png", columns: sprite.columns, rows: sprite.rows, frames: sprite.frames, frameWidth: request.flipbookFrameSize, frameHeight: request.flipbookFrameSize, range: [start, end], step: request.flipbookStep, secondsPerFrame: dt * request.flipbookStep, frameRects: Array.from({ length: sprite.frames }, (_, index) => ({ x: (index % sprite.columns) * request.flipbookFrameSize, y: Math.floor(index / sprite.columns) * request.flipbookFrameSize, width: request.flipbookFrameSize, height: request.flipbookFrameSize, duration: dt * request.flipbookStep })), crop: sprite.crop, alphaThreshold: ALPHA_THRESHOLD, sourceAtlas: "flipbook/flipbook.png", sourceSha256: rawSha }, null, 2)}\n`,
             { flag: "wx" },
           );
           flipbook = {
@@ -978,7 +1089,7 @@ export class OpenEmber {
         `${JSON.stringify({ key, contract: OUTPUT_CONTRACT, request: canonical, commands, reports, result, generatedAt: new Date().toISOString(), source: result.source, license: { ...LICENSE, text: OPENEMBER_LICENSE_TEXT } }, null, 2)}\n`,
         { flag: "wx" },
       );
-      if (signal?.aborted) throw new OpenEmberError("OPENEMBER_CANCELLED", "The OpenEmber run was cancelled by the caller.");
+      if (signal?.aborted) throw cancelled();
       try {
         // Same filesystem, so the directory appears whole or not at all; an existing target is never overwritten.
         await rename(work, final);

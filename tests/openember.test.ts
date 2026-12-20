@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import sharp from "sharp";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { OPENEMBER_SOURCE, OpenEmber, OpenEmberError } from "../src/openember/openember.js";
+import { OPENEMBER_SOURCE, OpenEmber, OpenEmberError, run, type Provisioner } from "../src/openember/openember.js";
 import {
   createOpenEmberGenerateHandler,
   createOpenEmberListPresetsHandler,
@@ -171,6 +171,10 @@ describe("OpenEmber generation", () => {
     expect(sidecar).toMatchObject({ frames: 16, step: 4, sourceSha256: raw.sha256, crop: flipbook.crop });
     expect(flipbook.secondsPerFrame).toBeCloseTo(4 / 60, 5);
     expect(sidecar.secondsPerFrame).toBeCloseTo(4 / 60, 5);
+    // The rects are SpriteAnimator3D's frame input (@threenative/core): top-left pixels plus a duration each.
+    expect(sidecar.frameRects).toHaveLength(16);
+    expect(sidecar.frameRects[1]).toEqual({ x: flipbook.frameWidth, y: 0, width: flipbook.frameWidth, height: flipbook.frameWidth, duration: sidecar.secondsPerFrame });
+    expect(sidecar.frameRects[flipbook.columns]).toMatchObject({ x: 0, y: flipbook.frameWidth });
     expect(flipbook.source).toMatch(/one frame every 4 steps/);
     // The subject fills far more of each fitted frame, and frame order survives the stride.
     expect(await tileFill(flipbook.path, 0, 64)).toBeGreaterThan(4 * (await tileFill(raw.path, 0, 256)));
@@ -362,6 +366,111 @@ describe("OpenEmber generation", () => {
     const { engine, outputRoot } = await setup({ corruptStill: true });
     await expect(engine.generate({ ...candle, outputs: ["still"] })).rejects.toMatchObject({ code: "OPENEMBER_OUTPUT_INVALID" });
     expect(await readdir(outputRoot)).toEqual([]);
+  });
+});
+
+/**
+ * A controlled cold start: no cached CLI, auto-install on, and a provisioner that waits until the test releases it
+ * (it then publishes the fake CLI into the toolchain cache, as the real cargo build publishes the real one) or until
+ * its own signal aborts.
+ */
+async function coldStart() {
+  const fake = await createFakeOpenEmber();
+  cleanups.push(fake.cleanup);
+  const toolchain = await mkdtemp(join(tmpdir(), "openember-cold-"));
+  cleanups.push(() => rm(toolchain, { recursive: true, force: true }));
+  const cached = join(toolchain, `openember-${OPENEMBER_SOURCE.commit.slice(0, 12)}`, "bin", "openember-cli");
+  const builds: Array<{ signal: AbortSignal }> = [];
+  let release!: () => void;
+  const released = new Promise<void>((resolvePromise) => (release = resolvePromise));
+  const provision: Provisioner = async (_environment, _log, signal) => {
+    builds.push({ signal });
+    await new Promise<void>((resolvePromise, reject) => {
+      signal.addEventListener("abort", () => reject(new OpenEmberError("OPENEMBER_CANCELLED", "build aborted")), { once: true });
+      released.then(resolvePromise);
+    });
+    await mkdir(join(cached, ".."), { recursive: true });
+    await copyFile(`${fake.path}.json`, `${cached}.json`);
+    await copyFile(fake.path, cached);
+    return cached;
+  };
+  // PATH holds only node (for the fake CLI). Code that ignores the provisioner still reaches the real one, so the
+  // RED run of these tests against older code was made with no rustc on that PATH.
+  const environment = { PATH: dirname(process.execPath), THREENATIVE_TOOLCHAIN_DIR: toolchain, THREENATIVE_TOOLCHAIN_AUTOINSTALL: "1" };
+  const engine = (extra: { provision?: Provisioner } = { provision }) => new OpenEmber({ environment, outputRoot: join(toolchain, "out"), ...extra });
+  return { fake, cached, builds, release, engine, log: `${cached}.log` };
+}
+
+describe("OpenEmber cold-start cancellation", () => {
+  it("does no provisioning or CLI work for a caller that is already cancelled", async () => {
+    const cold = await coldStart();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(cold.engine().generate(candle, { signal: controller.signal })).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    await expect(cold.engine().listPresets({ signal: controller.signal })).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    expect(cold.builds).toHaveLength(0);
+    await expect(lstat(cold.cached)).rejects.toThrow();
+  });
+
+  it("releases a caller cancelled during the build, and aborts a build nobody waits for", async () => {
+    const cold = await coldStart();
+    const controller = new AbortController();
+    const pending = cold.engine().generate(candle, { signal: controller.signal });
+    await vi.waitFor(() => expect(cold.builds).toHaveLength(1));
+    const started = Date.now();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(cold.builds[0]!.signal.aborted).toBe(true);
+    await expect(lstat(cold.cached)).rejects.toThrow();
+  });
+
+  it("keeps the shared build for the callers still waiting, publishes it once, and reuses the cache", async () => {
+    const cold = await coldStart();
+    const controller = new AbortController();
+    const quitter = cold.engine().generate(candle, { signal: controller.signal });
+    const stayer = cold.engine().listPresets();
+    await vi.waitFor(() => expect(cold.builds).toHaveLength(1));
+    controller.abort();
+    await expect(quitter).rejects.toMatchObject({ code: "OPENEMBER_CANCELLED" });
+    expect(cold.builds[0]!.signal.aborted).toBe(false);
+    cold.release();
+    const listing = await stayer;
+    expect(listing.toolchain.path).toBe(cold.cached);
+    expect(cold.builds).toHaveLength(1);
+    // A later server finds the published CLI and builds nothing; its own provisioner would throw if called.
+    const later = cold.engine({ provision: async () => { throw new Error("must not build again"); } });
+    const result = await later.generate({ ...candle, outputs: ["still"] });
+    expect(result.files.length).toBeGreaterThan(0);
+  });
+
+  it.skipIf(process.platform === "win32")("kills the whole process group of a cancelled or timed-out build command", async () => {
+    const scratch = await mkdtemp(join(tmpdir(), "openember-group-"));
+    cleanups.push(() => rm(scratch, { recursive: true, force: true }));
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    for (const mode of ["abort", "timeout"] as const) {
+      const pidFile = join(scratch, `${mode}.pid`);
+      const controller = new AbortController();
+      // A stand-in for cargo: it starts a long-running "compiler" child and waits for it.
+      const pending = run("/bin/sh", ["-c", `sleep 60 & echo $! > "${pidFile}"; wait`], {
+        timeoutMs: mode === "timeout" ? 500 : 60_000,
+        environment: { PATH: process.env.PATH },
+        signal: controller.signal,
+        group: true,
+      });
+      await vi.waitFor(async () => expect((await readFile(pidFile, "utf8").catch(() => "")).trim()).not.toBe(""));
+      const grandchild = Number((await readFile(pidFile, "utf8")).trim());
+      if (mode === "abort") controller.abort();
+      await expect(pending).rejects.toMatchObject({ code: mode === "abort" ? "OPENEMBER_CANCELLED" : "OPENEMBER_TIMEOUT" });
+      await vi.waitFor(() => expect(alive(grandchild)).toBe(false));
+    }
   });
 });
 

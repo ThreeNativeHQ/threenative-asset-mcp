@@ -162,10 +162,10 @@ function failure(error: unknown) {
 }
 
 export function createOpenEmberListPresetsHandler(engine: OpenEmber) {
-  return async (raw: unknown) => {
+  return async (raw: unknown, context?: { mcpReq: { signal: AbortSignal } }) => {
     try {
       OpenEmberListPresetsInputSchema.parse(raw ?? {});
-      const output = OpenEmberListPresetsOutputSchema.parse(await engine.listPresets());
+      const output = OpenEmberListPresetsOutputSchema.parse(await engine.listPresets(context ? { signal: context.mcpReq.signal } : {}));
       return { content: [{ type: "text" as const, text: JSON.stringify(output) }], structuredContent: output };
     } catch (error) {
       return failure(error);
