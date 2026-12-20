@@ -230,3 +230,7 @@ licensed asset files. Before a pull request, read [AGENTS.md](AGENTS.md) and run
 ## License
 
 The Asset MCP source is available under the [MIT License](LICENSE). Downloaded assets, bundled third-party components and external tools retain their own licenses and terms. See [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Community
+
+Ask questions and share feedback on [Discord](https://discord.gg/mWxTQByxFR).
