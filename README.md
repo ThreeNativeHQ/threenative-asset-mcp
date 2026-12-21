@@ -66,6 +66,7 @@ Browse the tools and quality score on [Glama](https://glama.ai/mcp/servers/Three
 | [ThreeNative catalog](https://gateway.threenative.com/api/assets/public/catalog.json) | Ready baked GLBs from ThreeNative's procedural generators (animals, flora, floors), no setup; inside ThreeNative Studio also the account's cached models, sounds and sculpts | CC0 seeds; Studio Terms for the Studio cache | none (`asset_search`, `asset_download`, `audio_search_assets`) |
 | [Procedural environment](https://www.npmjs.com/package/@threenative/procedural-environment) | Trees, cover, logs, rocks, city modules baked offline; `asset_search` returns each `bakeCall` | MIT generators, CC0 scans | `npm i -D @threenative/procedural-environment` |
 | [Blendkit](docs/blendkit-integration.md) (optional) | Free models through your own Blendkit-Client | Private use only, never redistributed | Local Client plus `BLENDKIT_PROVIDER_PERMISSION` |
+| [OpenEmber](https://github.com/opencodepers/openember) (local generator) | Smoke and fire from presets with tuned parameters: fitted density-alpha sprite sheet, PNG still, density/temperature VDB | MIT tool and presets | User-level Rust 1.95+ for the one-time build, or `THREENATIVE_OPENEMBER_CLI_PATH`; GPU optional |
 | Game audio catalog | Sonniss, Kenney, Tallbeard, Scott Buckley, Mixkit, Pixabay, Freesound, OpenGameArt, Abstraction | Per source | `ELEVENLABS_API_KEY` for generation only |
 
 Fab search defaults to free assets, meaning at least one license tier is free. Call `fab_get_asset` before
@@ -157,6 +158,7 @@ changing its configuration.
 | Unreal | `asset_import_unreal` |
 | Unity | `unity_list_packages`, `asset_import_unity` |
 | Mesh optimization | `mesh_optimize` |
+| [OpenEmber VFX](docs/tools.md#openember-smoke-and-fire) | `openember_list_presets`, `openember_generate` |
 | Texture projection | `texture_project_match_materials`, `texture_project_quote`, `texture_project_paint`, `texture_project_inspect` |
 
 `mesh_optimize` shrinks a heavy static GLB behind a rendered before/after gate; it never overwrites its

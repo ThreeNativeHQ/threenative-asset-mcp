@@ -2,7 +2,7 @@
 
 Asset MCP runs over local stdio with the permissions of the account that starts it. Tool calls may contact public catalogs, read local inputs, write files, or launch local converters. Grant access only to the workspace and credentials a task needs. MCP annotations describe intended tool behavior and do not enforce an operating-system sandbox.
 
-Use separate `ASSET_DOWNLOAD_DIR`, `AUDIO_DOWNLOAD_DIR`, and `FAB_DOWNLOAD_DIR` directories for staging downloads. A project-aware tool can write under the project root supplied by its caller, including asset attribution and license sidecars. The tables identify tools that take a separate output path or create cache files. Keep the process in a dedicated OS account or sandbox if you need an enforced filesystem boundary.
+Use separate `ASSET_DOWNLOAD_DIR`, `AUDIO_DOWNLOAD_DIR`, `FAB_DOWNLOAD_DIR`, and `OPENEMBER_OUTPUT_DIR` directories for staging downloads. A project-aware tool can write under the project root supplied by its caller, including asset attribution and license sidecars. The tables identify tools that take a separate output path or create cache files. Keep the process in a dedicated OS account or sandbox if you need an enforced filesystem boundary.
 
 ### Discovery, metadata, and inspection
 
@@ -48,6 +48,7 @@ Use separate `ASSET_DOWNLOAD_DIR`, `AUDIO_DOWNLOAD_DIR`, and `FAB_DOWNLOAD_DIR` 
 | `texture_project_quote` | Estimates detailed texture processing cost from job inputs. |
 | `texture_project_match_materials` | Reads reference images and searches Poly Haven. Detailed mode can use the configured AI provider. |
 | `creature_check` | Checks an existing creature artifact in the project. |
+| `openember_list_presets` | Runs the local pinned `openember-cli` in a private temporary directory to list presets, parameters and the GPU/CPU backend. First use can build the CLI into the toolchain cache. |
 
 ### Downloads, generation, and conversion
 
@@ -74,6 +75,7 @@ Use separate `ASSET_DOWNLOAD_DIR`, `AUDIO_DOWNLOAD_DIR`, and `FAB_DOWNLOAD_DIR` 
 | `texture_project_inspect` | Reads an existing texture run and can write a contact sheet in the local run directory. |
 | `creature_compile` | Compiles supplied project-local source with the bundled compiler, invoking Node and writing creature artifacts. |
 | `creature_preview` | Writes preview artifacts using local Chromium or Python with NumPy and Pillow. |
+| `openember_generate` | Runs the local pinned `openember-cli` with validated arguments and writes a scene, sprite sheet, upstream flipbook, still or VDB under `OPENEMBER_OUTPUT_DIR`. No caller path reaches the CLI. Requires `acceptLicense: true`. |
 
 ### Credentials and subprocesses
 
@@ -81,6 +83,6 @@ Supply provider credentials in the MCP process environment. Use `SKETCHFAB_API_T
 
 Fab can use a dedicated Chromium profile and an existing FabCLI login. Keep that profile private. The server uses existing access and explicit acknowledgments. Sign-in and purchase decisions belong to the user. Unity conversion works on local files the user already has permission to use.
 
-The server can provision converters in its local toolchain cache. Unreal conversion uses UE Viewer or a private .NET/CUE4Parse installation. Unity import may invoke Blender and install a local texture-decoding dependency. Audio tools use FFprobe and FFmpeg. Preview and Fab fallback paths may start Chromium. Configure trusted binaries and allow toolchain downloads only on machines where those operations are acceptable.
+The server can provision converters in its local toolchain cache. Unreal conversion uses UE Viewer or a private .NET/CUE4Parse installation. Unity import may invoke Blender and install a local texture-decoding dependency. OpenEmber generation runs `openember-cli` 0.25.0, which the server builds once from a SHA-256-pinned source archive with the host's user-level Rust toolchain unless `THREENATIVE_OPENEMBER_CLI_PATH` names a build. Audio tools use FFprobe and FFmpeg. Preview and Fab fallback paths may start Chromium. Configure trusted binaries and allow toolchain downloads only on machines where those operations are acceptable.
 
 Report security concerns privately using GitHub's vulnerability reporting for the repository.

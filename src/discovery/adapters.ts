@@ -16,6 +16,7 @@ import { POLYFORK_TERMS, polyforkLicense } from "../polyfork/license.js";
 import { PINNED_CLIPS, RIG_CATALOG_SOURCES, type PinnedCatalogClip } from "../rig/catalog.js";
 import { SketchfabClient, type SketchfabModel } from "../sketchfab/client.js";
 import { SmithsonianClient, type SmithsonianFile } from "../smithsonian/client.js";
+import { OPENEMBER_PRESETS, type OpenEmberPreset } from "../openember/openember.js";
 import { threenativeAdapter } from "../threenative/adapter.js";
 import type { ThreeNativeCatalogClient } from "../threenative/client.js";
 import { AcquisitionError, safeRelativePath } from "./acquisition.js";
@@ -1051,6 +1052,52 @@ export function createAssetAdapters(clients: AssetAdapterClients = {}): AssetAda
           termsText: "Unity Labs released these sequences under CC0 1.0.",
           providerDetails: { rows: item.rows, columns: item.columns, frames: item.frames },
         };
+      },
+    });
+  }
+  {
+    // Generated, not hosted: search answers with the presets and points at openember_generate.
+    const words: Record<OpenEmberPreset, readonly string[]> = {
+      plume: ["smoke", "plume", "column", "rising smoke"],
+      chimney: ["smoke", "chimney", "stack"],
+      candle: ["fire", "flame", "candle", "small flame"],
+      explosion: ["fire", "flame", "explosion", "fireball", "blast"],
+    };
+    const asAsset = (preset: OpenEmberPreset) => {
+      const call = `openember_generate {"preset":"${preset}","outputs":["flipbook","still"],"acceptLicense":true}`;
+      return base("openember", preset, "https://github.com/opencodepers/openember",
+        `OpenEmber ${preset} (${words[preset][0]} simulation, generated sprite sheet)`, "texture", {
+          free: "yes",
+          license: {
+            name: "MIT generator and presets",
+            url: "https://github.com/opencodepers/openember/blob/a9a8de0ae13ac21dcfce3d998b8cc9913f0641f2/LICENSE",
+            evidence: "OpenEmber 0.25.0 and its presets are MIT; upstream states no terms for rendered output.",
+            commercialUse: "unknown",
+            attributionRequired: "yes",
+          },
+          author: "OpenEmber contributors",
+          downloadStatus: "manual",
+          downloadReason: `Not a file download. Generate it locally: ${call}. Tune it with openember_list_presets fields; tint fire in the consumer.`,
+          bakeCall: call,
+          rankingFactors: ["local smoke/fire generator"],
+        });
+    };
+    adapters.push({
+      id: "openember",
+      async search(query, types, limit, signal) {
+        signal.throwIfAborted();
+        if (!types.includes("texture")) return { items: [], truncated: false };
+        // Owner review 2026-12-21 rejected candle (too few voxels, barely changes); generate still accepts it.
+        const hits = OPENEMBER_PRESETS.filter((preset) => preset !== "candle" &&
+          wordMatch(query, [...words[preset], "openember", "flipbook", "sprite sheet", "vfx", "effect", "simulation", "vdb"]).score === 1);
+        return { items: ranked(hits.slice(0, limit).map(asAsset)), truncated: hits.length > limit };
+      },
+      async get(id, _selection, signal) {
+        signal.throwIfAborted();
+        const preset = OPENEMBER_PRESETS.find((entry) => entry === id);
+        if (!preset) throw new Error("OpenEmber preset not found.");
+        const asset = asAsset(preset);
+        return unavailable(asset, [], asset.downloadReason);
       },
     });
   }

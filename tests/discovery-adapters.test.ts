@@ -374,6 +374,23 @@ describe("unity-labs-vfx", () => {
   });
 });
 
+describe("openember", () => {
+  it("finds the smoke and fire presets and points at openember_generate", async () => {
+    const provider = createAssetAdapters({}).find((entry) => entry.id === "openember")!;
+    const ids = async (query: string) => (await provider.search(query, ["texture"], 20, signal())).items.map((item) => item.nativeId);
+    expect(await ids("smoke")).toEqual(["plume", "chimney"]);
+    expect(await ids("fire flipbook")).toEqual(["explosion"]);
+    expect(await ids("candle flame")).toEqual([]);
+    expect(await ids("explosion vfx")).toEqual(["explosion"]);
+    expect(await ids("grass")).toEqual([]);
+    expect((await provider.search("smoke", ["3d-model"], 20, signal())).items).toEqual([]);
+    const detail = await provider.get("explosion", {}, signal());
+    expect(detail.asset).toMatchObject({ canDownloadNow: false, downloadStatus: "manual", bakeCall: expect.stringContaining('"preset":"explosion"') });
+    expect(detail.asset.downloadReason).toMatch(/openember_generate/);
+    await expect(provider.get("../x", {}, signal())).rejects.toThrow(/not found/);
+  });
+});
+
 describe("itch curated model packs", () => {
   it("finds each new CC0 pack and offers the itch continuation", async () => {
     const adapters = createAssetAdapters({});

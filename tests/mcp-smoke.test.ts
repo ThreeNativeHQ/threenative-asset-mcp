@@ -21,6 +21,7 @@ import { DirectFabTransport } from "../src/fab/direct-transport.js";
 import { createStderrLogger } from "../src/fab/errors.js";
 import { prerequisiteById } from "../scripts/prerequisites.js";
 import { describeWithTools } from "./helpers/require-tool.js";
+import { createFakeOpenEmber } from "./helpers/fake-openember.js";
 import { writeProjectFolder } from "./helpers/unity-fixtures.js";
 import { assertPinnedPlaywright, pinnedPlaywrightArgument } from "./helpers/packed-consumer.js";
 import { SHADERS, materialYaml, modelImporter, writeCubeFbx } from "./helpers/unity-models.js";
@@ -577,6 +578,8 @@ describe("built stdio package", () => {
       "texture_project_paint",
       "texture_project_inspect",
       "texture_project_match_materials",
+      "openember_list_presets",
+      "openember_generate",
     ]);
 
     const called = jsonResponse(child, 3);
@@ -593,6 +596,33 @@ describe("built stdio package", () => {
     const lines = stdout.join("").split("\n").filter(Boolean);
     expect(lines.length).toBeGreaterThanOrEqual(3);
     expect(() => lines.map((line) => JSON.parse(line))).not.toThrow();
+  });
+
+  it("should discover OpenEmber presets and generate a flipbook over stdio", async () => {
+    const fake = await createFakeOpenEmber();
+    temporaryDirectories.push(fake.root);
+    const output = await mkdtemp(join(tmpdir(), "asset-mcp-openember-"));
+    temporaryDirectories.push(output);
+    const { child } = await startInitializedServer({
+      environment: { THREENATIVE_OPENEMBER_CLI_PATH: fake.path, OPENEMBER_OUTPUT_DIR: output, THREENATIVE_TOOLCHAIN_AUTOINSTALL: "0" },
+    });
+    const listed = (await callTool(child, 2, "openember_list_presets")) as {
+      result: { isError?: boolean; structuredContent: { presets: Array<{ name: string }> } };
+    };
+    expect(listed.result.isError).toBeFalsy();
+    expect(listed.result.structuredContent.presets.map((preset) => preset.name)).toEqual(["plume", "explosion", "candle", "chimney"]);
+    const refused = (await callTool(child, 3, "openember_generate", { preset: "candle" })) as { result: { isError?: boolean } };
+    expect(refused.result.isError).toBe(true);
+    const generated = (await callTool(child, 4, "openember_generate", {
+      preset: "plume", params: { buoyancy: 2.4 }, outputs: ["flipbook"], frames: { start: 1, end: 9 }, flipbookFrameSize: 32, flipbookStep: 1, acceptLicense: true,
+    })) as { result: { isError?: boolean; structuredContent: { flipbook: { path: string; columns: number; frames: number }; files: Array<{ path: string; sha256: string }> } } };
+    expect(generated.result.isError).toBeFalsy();
+    expect(generated.result.structuredContent.flipbook).toMatchObject({ columns: 3, frames: 9 });
+    for (const file of generated.result.structuredContent.files) {
+      expect(file.path.startsWith(output)).toBe(true);
+      expect(createHash("sha256").update(await readFile(file.path)).digest("hex")).toBe(file.sha256);
+    }
+    await stopServer(child);
   });
 
   it("should list cached Unity packages over stdio and return an empty list for an empty cache", async () => {
