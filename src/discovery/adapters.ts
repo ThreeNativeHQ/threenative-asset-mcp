@@ -1087,7 +1087,8 @@ export function createAssetAdapters(clients: AssetAdapterClients = {}): AssetAda
       async search(query, types, limit, signal) {
         signal.throwIfAborted();
         if (!types.includes("texture")) return { items: [], truncated: false };
-        const hits = OPENEMBER_PRESETS.filter((preset) =>
+        // Owner review 2026-12-21 rejected candle (too few voxels, barely changes); generate still accepts it.
+        const hits = OPENEMBER_PRESETS.filter((preset) => preset !== "candle" &&
           wordMatch(query, [...words[preset], "openember", "flipbook", "sprite sheet", "vfx", "effect", "simulation", "vdb"]).score === 1);
         return { items: ranked(hits.slice(0, limit).map(asAsset)), truncated: hits.length > limit };
       },

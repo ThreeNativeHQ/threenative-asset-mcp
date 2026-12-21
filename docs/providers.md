@@ -158,8 +158,9 @@ published files against the catalog pins. The script also emits KTX2 files when 
 
 ## OpenEmber smoke and fire
 
-`asset_search` finds the four OpenEmber presets as textures: `smoke` gives plume and chimney, and
-`fire` gives explosion and candle. They are generated, not hosted. Each result is `manual`, and its
+`asset_search` finds three OpenEmber presets as textures: `smoke` gives plume and chimney, and
+`fire` gives explosion. The owner review on 2026-12-21 rejected candle, so search leaves it out;
+`openember_generate` still accepts it. They are generated, not hosted. Each result is `manual`, and its
 `bakeCall` is the `openember_generate` call that writes the sprite sheet and still locally
 (see [tools.md](tools.md)). In ThreeNative, play the sheet with `SpriteAnimator3D` from the
 `frameRects` in `sprite.json`. The `@threenative/core/vfx` presets are code-built GPU particles and
