@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { identifyLicense } from "../discovery/license.js";
 import {
   assetId,
   AssetSchema,
@@ -41,12 +42,13 @@ function licenseOf(item: ThreeNativeItem): Asset["license"] {
       commercialUse: "yes",
       attributionRequired: "no",
     };
+  const open = recorded && ["mit", "cc-by", "cc-by-sa"].includes(identifyLicense(item.license));
   return {
     name: recorded ? item.license : "ThreeNative Studio Terms",
     evidence: recorded ? `ThreeNative's catalog records ${item.license}.` : TERMS_STUDIO,
-    commercialUse: "unknown",
-    // A CC-BY license requires credit; any other recorded license is not read here, so it stays unknown.
-    attributionRequired: recorded && /^CC[- ]?BY/iu.test(item.license) ? "yes" : "unknown",
+    // MIT, CC-BY and CC-BY-SA allow commercial use with credit. Any other license is not read here.
+    commercialUse: open ? "yes" : "unknown",
+    attributionRequired: open || (recorded && /^CC[- ]?BY/iu.test(item.license)) ? "yes" : "unknown",
   };
 }
 

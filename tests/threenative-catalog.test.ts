@@ -80,6 +80,22 @@ describe("public tier, zero configuration", () => {
     ]);
   });
 
+  it.each([
+    ["MIT", "yes", "yes"],
+    ["CC-BY-4.0", "yes", "yes"],
+    ["CC-BY-SA-4.0", "yes", "yes"],
+    ["CC-BY-NC-4.0", "unknown", "yes"],
+    ["Custom", "unknown", "unknown"],
+  ])("reads a recorded %s license: commercial use %s, credit %s", async (license, commercialUse, attributionRequired) => {
+    const row = { ...CATALOG.items[0], license, provider: "threenative" };
+    const client = new ThreeNativeCatalogClient({
+      env: {},
+      fetch: fakeFetch({ "/api/assets/cache/search": () => Response.json({ items: [row], scope: "public" }) }),
+    });
+    const { items } = await threenativeAdapter(client).search("wolf", ["3d-model"], 5, signal());
+    expect(items[0]?.license).toMatchObject({ commercialUse, attributionRequired });
+  });
+
   it("revalidates by ETag after ten minutes and waits out a 429", async () => {
     let now = 0;
     let answer: () => Response = catalogRoute;
