@@ -30,6 +30,17 @@ const STUDIO_LICENSE = "ThreeNative Studio asset cache";
 const nativeIdOf = (item: ThreeNativeItem): string =>
   item.tier === "public" ? item.id : `studio-${item.origin}-${item.id}`;
 
+type Terms = Pick<Asset["license"], "commercialUse" | "attributionRequired">;
+const UNKNOWN_TERMS: Terms = { commercialUse: "unknown", attributionRequired: "unknown" };
+
+/** What a recorded license allows. Only one whole, known name is read: a compound (`CC-BY-4.0 AND …`) or
+ * any other text stays unknown, except that a Creative Commons BY license always requires credit. */
+function termsOf(name: string): Terms {
+  if (/^CC[- ]?BY(?:[- ]?SA)?(?:[- ]\d\.\d)?$/iu.test(name)) return { commercialUse: "yes", attributionRequired: "yes" };
+  if (/^MIT$/iu.test(name)) return { commercialUse: "yes", attributionRequired: "yes" };
+  return /^CC[- ]?BY/iu.test(name) ? { ...UNKNOWN_TERMS, attributionRequired: "yes" } : UNKNOWN_TERMS;
+}
+
 /** The license the server recorded. A Studio row with none of its own falls under the Studio Terms. */
 function licenseOf(item: ThreeNativeItem): Asset["license"] {
   const recorded = item.tier === "public" || item.license !== STUDIO_LICENSE;
@@ -44,9 +55,7 @@ function licenseOf(item: ThreeNativeItem): Asset["license"] {
   return {
     name: recorded ? item.license : "ThreeNative Studio Terms",
     evidence: recorded ? `ThreeNative's catalog records ${item.license}.` : TERMS_STUDIO,
-    commercialUse: "unknown",
-    // A CC-BY license requires credit; any other recorded license is not read here, so it stays unknown.
-    attributionRequired: recorded && /^CC[- ]?BY/iu.test(item.license) ? "yes" : "unknown",
+    ...(recorded ? termsOf(item.license) : UNKNOWN_TERMS),
   };
 }
 
@@ -217,8 +226,7 @@ function withEvidence(
         name: source.name,
         ...(source.url ? { url: source.url } : {}),
         evidence: `The original source records ${source.name}.${keeps}`,
-        commercialUse: "unknown",
-        attributionRequired: /^CC[- ]?BY/iu.test(source.name) ? "yes" : "unknown",
+        ...termsOf(source.name),
       }
     : { ...asset.license, evidence: `${asset.license.evidence}${keeps}` };
   return AssetSchema.parse({ ...asset, license: { ...license, evidence: license.evidence.slice(0, 2000) } });

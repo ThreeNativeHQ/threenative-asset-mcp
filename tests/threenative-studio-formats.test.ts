@@ -91,6 +91,21 @@ describe("Studio cache representation and provenance", () => {
     expect(items.map((item) => item.license.name)).not.toContain("CC0 1.0");
   });
 
+  it.each([
+    ["CC-BY-4.0", "yes", "yes"],
+    ["CC-BY-SA-4.0", "yes", "yes"],
+    ["MIT", "yes", "yes"],
+    ["CC-BY-NC-4.0", "unknown", "yes"],
+    ["CC-BY-4.0 AND CC0-1.0", "unknown", "yes"],
+    ["SEE ATTACHED CREDITS", "unknown", "unknown"],
+  ])("reads what %s allows, so the commercial filter keeps it", async (license, commercialUse, attributionRequired) => {
+    const fetch = (async () =>
+      Response.json({ items: [{ id: SEED, prompt: "a kettle", tags: "", provider: "threenative", hasPreview: false, type: "model", origin: "custom", format: "glb", license, author: "NVIDIA" }] })) as typeof globalThis.fetch;
+    const catalog = new ThreeNativeCatalogClient({ env: STUDIO_ENV, fetch });
+    const { items } = await threenativeAdapter(catalog).search("kettle", ["3d-model"], 8, signal());
+    expect(items[0]?.license).toMatchObject({ commercialUse, attributionRequired });
+  });
+
   it("answers a baked procedural GLB as a .glb and a builder as JSON, from the Worker's HEAD", async () => {
     const adapter = threenativeAdapter(client());
     const baked = await adapter.get(`studio-procedural-${BAKED}`, {}, signal());
